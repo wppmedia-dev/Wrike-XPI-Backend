@@ -1326,12 +1326,16 @@ export const tokenRoute = (fastify, opts, done) => {
 
             data.data.forEach(tokenData => {
               const row = document.createElement('tr');
-              row.innerHTML = \`
-                <td>\${tokenData.id}</td>
-                <td>\${tokenData.account_id || 'N/A'}</td>
-                <td>\${new Date(tokenData.created_at).toLocaleString()}</td>
-                <td>\${tokenData.updated_at ? new Date(tokenData.updated_at).toLocaleString() : '-'}</td>
-              \`;
+              [
+                tokenData.id,
+                tokenData.account_id || 'N/A',
+                new Date(tokenData.created_at).toLocaleString(),
+                tokenData.updated_at ? new Date(tokenData.updated_at).toLocaleString() : '-',
+              ].forEach(function (cell) {
+                const td = document.createElement('td');
+                td.textContent = String(cell);
+                row.appendChild(td);
+              });
               tableBody.appendChild(row);
             });
 
