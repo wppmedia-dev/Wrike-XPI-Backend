@@ -7,6 +7,7 @@ import { verifyFastifyJwt, verifyJwt } from "../../utils/jwtSecrets";
 import { OAuthClients } from "../../controllers";
 import { McpTokens } from "../../controllers";
 import { getMcpTokenLifetimes } from "../../utils/mcpTokenSettings";
+import { escapeHtml } from "../../utils/escapeHtml";
 
 // Marks a signed token as an MCP access token. Only /mcp accepts one, and /mcp
 // accepts nothing else (src/middlewares/authentication.js verifyJWE).
@@ -138,14 +139,14 @@ const renderEnvironmentPicker = ({ visibleCreds, query }) => {
     .filter(([key]) => key !== "environment_id" && key !== "environmentId")
     .map(
       ([key, value]) =>
-        `<input type="hidden" name="${key}" value="${String(value ?? "").replace(/"/g, "&quot;")}">`,
+        `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`,
     )
     .join("\n");
 
   const options = Object.entries(visibleCreds || {})
     .map(
       ([envName, envData]) =>
-        `<option value="${envData.id}">${envName}</option>`,
+        `<option value="${escapeHtml(envData.id)}">${escapeHtml(envName)}</option>`,
     )
     .join("");
 

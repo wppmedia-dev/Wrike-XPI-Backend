@@ -345,6 +345,25 @@ const bearer = { authorization: `Bearer ${adminToken}` };
     check("...and refuses a non-loopback redirect, as before", res.statusCode, 400);
     res = await app.inject({ method: "GET", url: "/oauth/authorize", query: { redirect_uri: "http://localhost:9/cb" } });
     check("PKCE is still required", res.statusCode, 400);
+
+    res = await app.inject({
+      method: "GET",
+      url: "/oauth/authorize",
+      query: {
+        response_type: "code",
+        client_id: "not-a-jwt",
+        redirect_uri: "http://localhost:9999/cb",
+        code_challenge: "abc",
+        code_challenge_method: "S256",
+        state: `"><script>alert(1)</script>`,
+        [`"><img src=x onerror=alert(1)>`]: "x",
+      },
+    });
+    check(
+      "the environment picker does not reflect query keys/values as markup",
+      [res.statusCode, res.body.includes("<script>alert(1)"), res.body.includes("<img src=x")],
+      [200, false, false],
+    );
   }
 
   /* ── Admin OAuth clients API ───────────────────────────────────────── */
