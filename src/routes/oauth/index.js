@@ -134,9 +134,24 @@ const isHttps = (urlString) => {
 };
 
 
+// The only parameters /authorize reads. Anything else is dropped rather than
+// echoed back into the picker form.
+const AUTHORIZE_PARAMS = new Set([
+  "response_type",
+  "client_id",
+  "redirect_uri",
+  "state",
+  "code_challenge",
+  "code_challenge_method",
+  "environment",
+  "accountId",
+  "scope",
+  "resource",
+]);
+
 const renderEnvironmentPicker = ({ visibleCreds, query }) => {
   const hiddenFields = Object.entries(query)
-    .filter(([key]) => key !== "environment_id" && key !== "environmentId")
+    .filter(([key]) => AUTHORIZE_PARAMS.has(key))
     .map(
       ([key, value]) =>
         `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`,
@@ -375,8 +390,15 @@ export const oauthRoute = (fastify, opts, done) => {
       const visibleCreds = getCachedVisibleWrikeCredentials();
 
       if (!environment_id) {
+        // The page's only script is inline, so it gets a hash-free but
+        // otherwise locked-down policy; nothing external is loaded.
         return reply
           .type("text/html")
+          .header(
+            "Content-Security-Policy",
+            "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src https://cdn.wrike.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+          )
+          .header("X-Content-Type-Options", "nosniff")
           .send(renderEnvironmentPicker({ visibleCreds, query: req.query }));
       }
 
