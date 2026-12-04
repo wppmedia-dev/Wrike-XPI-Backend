@@ -392,11 +392,14 @@ export const oauthRoute = (fastify, opts, done) => {
       if (!environment_id) {
         // The page's only script is inline, so it gets a hash-free but
         // otherwise locked-down policy; nothing external is loaded.
+        // form-action also covers every redirect after the submit (Wrike, an
+        // SSO provider, then the client's redirect_uri), so it allows any
+        // https origin and loopback, matching what /register accepts.
         return reply
           .type("text/html")
           .header(
             "Content-Security-Policy",
-            "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src https://cdn.wrike.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+            "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src https://cdn.wrike.com; form-action 'self' https: http://localhost:* http://127.0.0.1:*; base-uri 'none'; frame-ancestors 'none'",
           )
           .header("X-Content-Type-Options", "nosniff")
           .send(renderEnvironmentPicker({ visibleCreds, query: req.query }));
