@@ -172,12 +172,9 @@ export const campaignRoute = (fastify, opts, done) => {
         });
       }
 
-      // Convert the file stream to buffer
-      const chunks = [];
-      for await (const chunk of data.file) {
-        chunks.push(chunk);
-      }
-      const buffer = Buffer.concat(chunks);
+      // toBuffer() rejects with a 413 when the file exceeds the size limit;
+      // reading data.file by hand would silently truncate it instead.
+      const buffer = await data.toBuffer();
 
       const fileData = {
         buffer: buffer,
