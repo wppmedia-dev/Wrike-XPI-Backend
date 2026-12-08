@@ -13,7 +13,7 @@ require("@babel/register")({
   presets: [["@babel/preset-env", { targets: { node: "current" } }]],
 });
 process.on("unhandledRejection", () => {});
-process.env.JWT_SECRET = "test-secret";
+process.env.JWT_SECRET = require("crypto").randomBytes(16).toString("hex");
 
 const jwt = require("jsonwebtoken");
 

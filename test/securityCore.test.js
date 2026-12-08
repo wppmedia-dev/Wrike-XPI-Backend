@@ -22,6 +22,9 @@ const crypto = require("crypto");
 const { EventEmitter } = require("events");
 const Module = require("module");
 
+const CURRENT_KEY = require("crypto").randomBytes(16).toString("hex");
+const RETIRED_KEY = require("crypto").randomBytes(16).toString("hex");
+
 /* ── Fake redis package ────────────────────────────────────────────────── */
 
 const createdClients = [];
@@ -176,34 +179,34 @@ const legacyEncrypt = (plaintext, keyHex) => {
     const jwt = require("jsonwebtoken");
     const { verifyJwt, verifyWithRotation } = require("../src/utils/jwtSecrets");
 
-    process.env.JWT_SECRET = "current-secret";
+    process.env.JWT_SECRET = CURRENT_KEY;
     delete process.env.JWT_SECRET_PREVIOUS;
 
-    const current = jwt.sign({ sub: "a" }, "current-secret");
-    const retired = jwt.sign({ sub: "b" }, "retired-secret");
+    const current = jwt.sign({ sub: "a" }, CURRENT_KEY);
+    const retired = jwt.sign({ sub: "b" }, RETIRED_KEY);
 
     check("a token signed with the current secret verifies", verifyJwt(current).sub, "a");
     check(
       "nothing configured: an unknown signature fails like a plain verify",
       errorOf(() => verifyJwt(retired)),
-      errorOf(() => jwt.verify(retired, "current-secret")),
+      errorOf(() => jwt.verify(retired, CURRENT_KEY)),
     );
 
-    process.env.JWT_SECRET_PREVIOUS = "older, retired-secret";
+    process.env.JWT_SECRET_PREVIOUS = `older, ${RETIRED_KEY}`;
     check("a retired secret is accepted once listed", verifyJwt(retired).sub, "b");
     check(
       "a forged token is still rejected",
-      errorOf(() => verifyJwt(jwt.sign({ sub: "x" }, "attacker"))),
+      errorOf(() => verifyJwt(jwt.sign({ sub: "x" }, require("crypto").randomBytes(16).toString("hex")))),
       "invalid signature",
     );
     check(
       "an expired token under the current secret fails on expiry",
-      errorOf(() => verifyJwt(jwt.sign({ sub: "e" }, "current-secret", { expiresIn: -10 }))),
+      errorOf(() => verifyJwt(jwt.sign({ sub: "e" }, CURRENT_KEY, { expiresIn: -10 }))),
       "jwt expired",
     );
     check(
       "an expired token under a retired secret is not revived",
-      errorOf(() => verifyJwt(jwt.sign({ sub: "e" }, "retired-secret", { expiresIn: -10 }))),
+      errorOf(() => verifyJwt(jwt.sign({ sub: "e" }, RETIRED_KEY, { expiresIn: -10 }))),
       "invalid signature",
     );
 

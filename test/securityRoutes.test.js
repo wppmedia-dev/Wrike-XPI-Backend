@@ -18,7 +18,7 @@ require("@babel/register")({
 });
 process.on("unhandledRejection", () => {});
 
-process.env.JWT_SECRET = "route-test-secret";
+process.env.JWT_SECRET = require("crypto").randomBytes(16).toString("hex");
 process.env.APP_URL = "https://xpi.example.com/console";
 process.env.CORS_ALLOWED_ORIGINS = "https://ops.example.com";
 delete process.env.OAUTH_ACCEPT_LEGACY_CLIENTS;
@@ -228,7 +228,7 @@ const bearer = { authorization: `Bearer ${adminToken}` };
     check("anonymous: refused", await call({}), 401);
     check("an admin token is accepted", await call(bearer), 200);
     check("a garbage token is refused", await call({ authorization: "Bearer not-a-token" }), 401);
-    check("a token signed with another secret is refused", await call({ authorization: `Bearer ${jsonwebtoken.sign({ sub: uuid() }, "other-secret")}` }), 401);
+    check("a token signed with another secret is refused", await call({ authorization: `Bearer ${jsonwebtoken.sign({ sub: uuid() }, require("crypto").randomBytes(16).toString("hex"))}` }), 401);
     check("a non-Bearer scheme is refused", await call({ authorization: `Basic ${adminToken}` }), 401);
     await app.close();
 
@@ -406,7 +406,7 @@ const bearer = { authorization: `Bearer ${adminToken}` };
     check("a REST (non-MCP) token is not an MCP sign-in", [res.statusCode, revokedFamilies], [200, []]);
 
     reset();
-    res = await quiet(() => revoke(jsonwebtoken.sign({ f: familyId, s: "mcp" }, "someone-elses-secret")));
+    res = await quiet(() => revoke(jsonwebtoken.sign({ f: familyId, s: "mcp" }, require("crypto").randomBytes(16).toString("hex"))));
     check("a token signed with another secret revokes nothing", [res.statusCode, revokedFamilies], [200, []]);
 
     reset();

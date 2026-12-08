@@ -176,7 +176,7 @@ WrikeCredentials.GetById = async () => ({ environment_name: "PROD" });
 
 const wrike = require("../src/utils/wrike");
 wrike.getWrikeTokens = async () => ({
-  access_token: "wrike-access",
+  access_token: require("crypto").randomBytes(16).toString("hex"),
   refresh_token: "wrike-refresh",
 });
 wrike.getUserData = async () => ({
