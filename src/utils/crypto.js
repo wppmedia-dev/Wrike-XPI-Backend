@@ -323,13 +323,20 @@ export const generateRefreshToken = () =>
 export const hashRefreshToken = (refreshToken) =>
   crypto.createHash("sha256").update(String(refreshToken)).digest("hex");
 
+// Optional deployment-wide HKDF salt. Unset means no salt, which is sound here
+// because the token is already 256 random bits. Setting or changing it changes
+// every wrapping key, so existing refresh tokens stop working and their users
+// sign in again. Every instance needs the same value.
+const refreshWrapSalt = () =>
+  Buffer.from(process.env.MCP_REFRESH_TOKEN_SALT ?? "");
+
 /** The 32-byte key that wraps the DEK for this refresh token. */
 export const deriveRefreshWrapKey = (refreshToken) =>
   Buffer.from(
     crypto.hkdfSync(
       "sha256",
       Buffer.from(String(refreshToken)),
-      Buffer.alloc(0),
+      refreshWrapSalt(),
       Buffer.from(REFRESH_WRAP_INFO),
       DEK_LENGTH,
     ),

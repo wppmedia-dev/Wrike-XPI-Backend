@@ -136,7 +136,15 @@ export const Rotate = async ({
       await row.update({ used_at: now }, { transaction });
     }
 
-    const dek = crypto.unwrapDekForRefreshToken(row.wrapped_dek, refreshToken);
+    // A token that no longer opens its DEK (MCP_REFRESH_TOKEN_SALT changed) can
+    // never work again, so the client is told to sign in rather than to retry.
+    let dek;
+    try {
+      dek = crypto.unwrapDekForRefreshToken(row.wrapped_dek, refreshToken);
+    } catch (err) {
+      console.error(new Date().toISOString(), "Refresh unwrap:", err?.message);
+      return { invalid: true };
+    }
     const nextToken = crypto.generateRefreshToken();
 
     // The lifetimes depend on the environment the sign-in belongs to, which
