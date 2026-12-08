@@ -153,15 +153,16 @@ function toast(msg: string, type: "success" | "error" | "info" | "warning") {
   const Toastify = window.Toastify;
   if (!Toastify) return;
   const iconCls = icons[type] || "fa-circle-info";
-  const toastBody =
-    '<div style="display:flex;align-items:center;gap:10px">' +
-    '<i class="fa-solid ' +
-    iconCls +
-    '" style="flex:none;color:#fff;font-size:15px"></i>' +
-    '<span style="flex:1">' +
-    escHtml(msg) +
-    "</span>" +
-    "</div>";
+  // Built as nodes so the message is only ever text, never parsed as HTML.
+  const toastBody = document.createElement("div");
+  toastBody.style.cssText = "display:flex;align-items:center;gap:10px";
+  const icon = document.createElement("i");
+  icon.className = `fa-solid ${iconCls}`;
+  icon.style.cssText = "flex:none;color:#fff;font-size:15px";
+  const text = document.createElement("span");
+  text.style.flex = "1";
+  text.textContent = msg || "";
+  toastBody.append(icon, text);
   const toastInstance = Toastify({
     text: "",
     duration: 4500,
@@ -179,10 +180,8 @@ function toast(msg: string, type: "success" | "error" | "info" | "warning") {
     },
   }).showToast();
   // This Toastify build does not honour escapeHTML:false, so the icon/message
-  // markup is injected straight into the toast node after showToast().
-  if (toastInstance?.toastElement) {
-    toastInstance.toastElement.innerHTML = toastBody;
-  }
+  // nodes are placed straight into the toast node after showToast().
+  toastInstance?.toastElement?.replaceChildren(toastBody);
 }
 
 function StatusBadge({ active }: { active: boolean }) {

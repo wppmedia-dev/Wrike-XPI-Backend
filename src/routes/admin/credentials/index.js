@@ -24,7 +24,13 @@ export const adminCredentialsRoute = (fastify, opts, done) => {
     { ...GetAllSchema, preHandler: [verifyAdminJWT] },
     async (req, reply) => {
       try {
-        const result = await GetAll({ search: req.query?.search });
+        const search = req.query?.search;
+        if (search !== undefined && typeof search !== "string")
+          return reply
+            .code(400)
+            .send({ success: false, message: "search must be a string" });
+
+        const result = await GetAll({ search });
 
         return reply.code(result?.statusCode || 200).send({
           success: true,

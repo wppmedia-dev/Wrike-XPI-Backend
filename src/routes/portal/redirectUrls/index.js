@@ -84,10 +84,14 @@ export const portalRedirectUrlsRoute = (fastify, opts, done) => {
         if (!(await ownsEnv(req.portalUser, req.query.env_id))) {
           return forbidden(reply);
         }
+        const { search } = req.query;
+        if (search !== undefined && typeof search !== "string")
+          return fail(reply, { message: "search must be a string" });
+
         return ok(
           reply,
           await RedirectRules.ListRulesPage(req.query.env_id, {
-            search: req.query.search,
+            search,
             status: req.query.status,
             page: req.query.page,
             pageSize: req.query.page_size,

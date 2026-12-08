@@ -1,7 +1,7 @@
 // Storage keys match the existing EJS flow exactly (views/portal/dashboard.ejs
 // and views/portal/user.ejs read these same keys, unchanged by this
 // migration) — distinct from the admin app's keys (portal_* prefix).
-const ACCESS_TOKEN_KEY = "portal_access_token";
+const ACCESS_STORAGE_NAME = "portal_access_token";
 const ROLE_KEY = "portal_role";
 
 export interface PortalLoginResult {
@@ -11,17 +11,17 @@ export interface PortalLoginResult {
 }
 
 export const getPortalToken = (): string | null =>
-  localStorage.getItem(ACCESS_TOKEN_KEY);
+  localStorage.getItem(ACCESS_STORAGE_NAME);
 
 export const getPortalRole = (): string | null => localStorage.getItem(ROLE_KEY);
 
 export const setPortalSession = (accessToken: string, role: string): void => {
-  localStorage.setItem(ACCESS_TOKEN_KEY, accessToken);
+  localStorage.setItem(ACCESS_STORAGE_NAME, accessToken);
   localStorage.setItem(ROLE_KEY, role);
 };
 
 export const clearPortalSession = (): void => {
-  localStorage.removeItem(ACCESS_TOKEN_KEY);
+  localStorage.removeItem(ACCESS_STORAGE_NAME);
   localStorage.removeItem(ROLE_KEY);
 };
 

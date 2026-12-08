@@ -31,6 +31,7 @@ import { startMcpTokenSweep } from "./utils/mcpTokenSweep";
 import { getBuildInfo } from "./utils/version";
 import { verifyAdminJWT } from "./middlewares/adminAuth";
 import redisClient from "./utils/redis";
+import { trustProxySetting } from "./utils/trustProxy";
 import db from "../models";
 
 // Readiness / shutdown tuning.
@@ -60,8 +61,9 @@ const withTimeout = (promise, ms, label) =>
     // the reverse proxy in front of this app — without it every request
     // looks like it came from the proxy. Only safe when nothing except that
     // proxy can reach this process directly; set TRUST_PROXY=false to
-    // disable if that's not true of this deployment.
-    trustProxy: process.env.TRUST_PROXY !== "false",
+    // disable if that's not true of this deployment. How many proxies are
+    // believed is explained in src/utils/trustProxy.js.
+    trustProxy: trustProxySetting(),
   });
 
   // app.use(express.static("public"));
@@ -200,7 +202,10 @@ const withTimeout = (promise, ms, label) =>
       console.log("Secrets synchronized successfully");
       res.send({ success: true, message: "Secrets synchronized successfully" });
     } catch (err) {
-      res.status(500).send({ success: false, message: err.message || err });
+      console.error(new Date().toISOString(), err);
+      res
+        .status(500)
+        .send({ success: false, message: "Failed to synchronize secrets" });
     }
   });
 
@@ -214,7 +219,11 @@ const withTimeout = (promise, ms, label) =>
         message: "Database credentials synchronized successfully",
       });
     } catch (err) {
-      res.status(500).send({ success: false, message: err.message || err });
+      console.error(new Date().toISOString(), err);
+      res.status(500).send({
+        success: false,
+        message: "Failed to synchronize database credentials",
+      });
     }
   });
 
@@ -230,49 +239,55 @@ const withTimeout = (promise, ms, label) =>
       .send(Buffer.from(base64, "base64"));
   });
 
-  // Generate redirect URL dynamically based on environment selection
-  //
-  // Open on purpose (the login page calls it before anyone has signed in), so
-  // a redirectUri it is given is checked against the environment's redirect
-  // allow list before it is signed into the state: an unlisted one is a 400.
-  fastify.get("/get-redirect-url", async (req, res) => {
-    try {
-      const { redirectUrl } = await findRedirectionURL(req.query, fastify);
+  // The public sign-in routes below are declared inside plugins so they load
+  // after src/plugins: a route declared directly on the root instance misses
+  // the rate limit and security headers.
+  fastify.register(async (app) => {
+    // Generate redirect URL dynamically based on environment selection
+    //
+    // Open on purpose (the login page calls it before anyone has signed in), so
+    // a redirectUri it is given is checked against the environment's redirect
+    // allow list before it is signed into the state: an unlisted one is a 400.
+    app.get("/get-redirect-url", async (req, res) => {
+      try {
+        const { redirectUrl } = await findRedirectionURL(req.query, fastify);
 
-      res.send({ success: true, redirectUrl });
-    } catch (err) {
-      res
-        .code(err?.statusCode || 400)
-        .send({ success: false, message: err?.message || "Bad request" });
-    }
-  });
+        res.send({ success: true, redirectUrl });
+      } catch (err) {
+        res
+          .code(err?.statusCode || 400)
+          .send({ success: false, message: err?.message || "Bad request" });
+      }
+    });
 
-  // Environment list + which one is currently selected, for the root
-  // login page's dropdown (frontend/src/pages/RootLogin.tsx fetches this
-  // client-side instead of it being server-injected into the HTML — see
-  // frontend/src/lib/rootLoginApi.ts).
-  fastify.get("/environments", async (req, res) => {
-    // Only the picker's selection is wanted here, so any redirectUri is left
-    // out: it is neither used nor worth refusing the list of environments over.
-    const { selectedEnvironment } = await findRedirectionURL(
-      { ...req.query, redirectUri: undefined },
-      fastify,
-    );
-    const visibleCreds = getCachedVisibleWrikeCredentials();
-    const environments = Object.keys(visibleCreds || {});
+    // Environment list + which one is currently selected, for the root
+    // login page's dropdown (frontend/src/pages/RootLogin.tsx fetches this
+    // client-side instead of it being server-injected into the HTML — see
+    // frontend/src/lib/rootLoginApi.ts).
+    app.get("/environments", async (req, res) => {
+      // Only the picker's selection is wanted here, so any redirectUri is left
+      // out: it is neither used nor worth refusing the list of environments
+      // over.
+      const { selectedEnvironment } = await findRedirectionURL(
+        { ...req.query, redirectUri: undefined },
+        fastify,
+      );
+      const visibleCreds = getCachedVisibleWrikeCredentials();
+      const environments = Object.keys(visibleCreds || {});
 
-    // findRedirectionURL can default to the most recently added environment
-    // even if it's hidden/admin-only (not in the visible list this dropdown
-    // offers) — fall back to the most recent *visible* one so the picker
-    // never pre-selects something that isn't one of its own options.
-    const resolvedSelection = environments.includes(selectedEnvironment)
-      ? selectedEnvironment
-      : environments[0] || "";
+      // findRedirectionURL can default to the most recently added environment
+      // even if it's hidden/admin-only (not in the visible list this dropdown
+      // offers) — fall back to the most recent *visible* one so the picker
+      // never pre-selects something that isn't one of its own options.
+      const resolvedSelection = environments.includes(selectedEnvironment)
+        ? selectedEnvironment
+        : environments[0] || "";
 
-    res.send({
-      success: true,
-      environments,
-      selectedEnvironment: resolvedSelection,
+      res.send({
+        success: true,
+        environments,
+        selectedEnvironment: resolvedSelection,
+      });
     });
   });
 
@@ -292,27 +307,29 @@ const withTimeout = (promise, ms, label) =>
   // the two buttons to press. Like autoRedirect it carries the environment in
   // the same query (environmentId=…), and with neither, the most recently
   // added environment is used.
-  fastify.get("/", async (req, res) => {
-    const { autoRedirect, calendarSync } = req.query;
+  fastify.register(async (app) => {
+    app.get("/", async (req, res) => {
+      const { autoRedirect, calendarSync } = req.query;
 
-    // The purpose is set here rather than taken from the query, so a link
-    // carrying this flag cannot ask for an ordinary token instead. This is the
-    // same rule /docs/calendar/connect follows, and the flag is spelled out
-    // rather than "anything truthy" so a typo starts no sign-in at all.
-    if (isCalendarSyncFlag(calendarSync)) {
-      const { redirectUrl } = await findRedirectionURL(
-        { ...req.query, purpose: TOKEN_PURPOSE.CALENDAR_SYNC },
-        fastify,
-      );
-      return res.redirect(redirectUrl);
-    }
+      // The purpose is set here rather than taken from the query, so a link
+      // carrying this flag cannot ask for an ordinary token instead. This is
+      // the same rule /docs/calendar/connect follows, and the flag is spelled
+      // out rather than "anything truthy" so a typo starts no sign-in at all.
+      if (isCalendarSyncFlag(calendarSync)) {
+        const { redirectUrl } = await findRedirectionURL(
+          { ...req.query, purpose: TOKEN_PURPOSE.CALENDAR_SYNC },
+          fastify,
+        );
+        return res.redirect(redirectUrl);
+      }
 
-    if (autoRedirect == "true" || autoRedirect == "1") {
-      const { redirectUrl } = await findRedirectionURL(req.query, fastify);
-      return res.redirect(redirectUrl);
-    }
+      if (autoRedirect == "true" || autoRedirect == "1") {
+        const { redirectUrl } = await findRedirectionURL(req.query, fastify);
+        return res.redirect(redirectUrl);
+      }
 
-    return res.sendFile("root-login.html", process.cwd() + "/public/app");
+      return res.sendFile("root-login.html", process.cwd() + "/public/app");
+    });
   });
 
   // Graceful shutdown. On SIGTERM/SIGINT: mark not-ready (so a balancer polling

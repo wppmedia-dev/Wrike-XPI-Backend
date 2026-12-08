@@ -269,6 +269,17 @@ export const AmoebaHandler = (wrikeToken, req, environmentName) => {
         });
       }
 
+      // The path suffix comes from the caller. It may extend the configured
+      // target, never move the call to another host or above the target path.
+      if (
+        targetPath &&
+        !staysWithinTarget(decodeHtmlEntities(targetUrl), fullTargetUrl)
+      )
+        return reject({
+          statusCode: 400,
+          message: "Request path is not allowed for this target",
+        });
+
       // The destination comes from a datahub record, and it may be about to
       // receive a Wrike token, so it has to pass the outbound policy first.
       const targetPolicyError = checkTargetPolicy(fullTargetUrl);
@@ -423,6 +434,26 @@ const CALLER_IDENTITY_HEADERS = new Set([
 ]);
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+
+// True when fullUrl has the same scheme, host, port and credentials as the
+// configured target, and its path is the target path or below it.
+const staysWithinTarget = (targetUrl, fullUrl) => {
+  let base;
+  try {
+    base = new URL(targetUrl);
+  } catch {
+    return false;
+  }
+  const full = new URL(fullUrl);
+  const basePath = base.pathname.replace(/\/$/, "");
+
+  return (
+    full.origin === base.origin &&
+    full.username === base.username &&
+    full.password === base.password &&
+    (full.pathname === basePath || full.pathname.startsWith(`${basePath}/`))
+  );
+};
 
 // Outbound policy for the datahub-configured destination. Returns an error
 // message, or null when the URL may be called.

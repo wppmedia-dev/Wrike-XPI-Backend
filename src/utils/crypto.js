@@ -8,16 +8,17 @@ const IV_LENGTH = 12;
 
 /**
  * Generate a cryptographically secure random password
- * @returns {string} A random password with 48 chars including special characters
+ * @returns {string} A random password of 10-16 chars including special characters
  */
 export const generateSecurePassword = () => {
   const charset =
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%&";
-  const length = 10 + (crypto.randomBytes(1)[0] % 7); // 10–16
-  const password = Array.from(crypto.randomBytes(length))
-    .map((byte) => charset[byte % charset.length])
-    .join("");
-  return password;
+  // randomInt is uniform; a random byte modulo the range is not.
+  const length = crypto.randomInt(10, 17);
+  return Array.from(
+    { length },
+    () => charset[crypto.randomInt(charset.length)],
+  ).join("");
 };
 
 /**

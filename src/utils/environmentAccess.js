@@ -1,3 +1,4 @@
+import { BlockList } from "net";
 import ipaddr from "ipaddr.js";
 import redisClient from "./redis";
 import { EnvironmentAccess, WrikeCredentials } from "../controllers";
@@ -169,10 +170,13 @@ const ipMatches = (rule, ip) => {
   try {
     if (rule.value.includes("/")) {
       const [range, bits] = ipaddr.parseCIDR(rule.value);
-      // A CIDR only matches an address of the same family (parseCIDR/match
-      // both throw on a family mismatch rather than silently matching).
+      // A CIDR only matches an address of the same family.
       if (candidate.kind() !== range.kind()) return false;
-      return candidate.match(range, bits);
+      // BlockList takes no IPv6 zone id ("%eth0"), which plays no part here.
+      const plain = (address) => address.toString().split("%")[0];
+      const subnet = new BlockList();
+      subnet.addSubnet(plain(range), bits, range.kind());
+      return subnet.check(plain(candidate), candidate.kind());
     }
     const target = ipaddr.process(rule.value);
     return target.kind() === candidate.kind() && candidate.toString() === target.toString();
