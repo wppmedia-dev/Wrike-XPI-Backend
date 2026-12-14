@@ -291,6 +291,12 @@ export const registerCampaignTools = (server, fastify, serverUrl, auth) => {
         });
       }
       try {
+        // Rejects an id that is not a campaign before anything is written.
+        await GetCampaign(
+          auth.wrikeToken,
+          { campaignId },
+          auth.environmentName,
+        );
         const result = await UpdateCampaign(
           auth.wrikeToken,
           { campaignId, formFields },
@@ -350,6 +356,12 @@ export const registerCampaignTools = (server, fastify, serverUrl, auth) => {
         });
       }
       try {
+        // Rejects an id that is not a campaign before anything is written.
+        await GetCampaign(
+          auth.wrikeToken,
+          { campaignId },
+          auth.environmentName,
+        );
         const result = await DeleteCampaign(
           auth.wrikeToken,
           { campaignId },

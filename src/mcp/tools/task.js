@@ -268,6 +268,12 @@ export const registerTaskTools = (server, serverUrl, auth) => {
         });
       }
       try {
+        // Rejects an id that is not a task before anything is written.
+        await GetTask(
+          auth.wrikeToken,
+          { taskId },
+          auth.environmentName,
+        );
         const result = await UpdateTask(
           auth.wrikeToken,
           { taskId, formFields },
@@ -328,6 +334,12 @@ export const registerTaskTools = (server, serverUrl, auth) => {
         });
       }
       try {
+        // Rejects an id that is not a task before anything is written.
+        await GetTask(
+          auth.wrikeToken,
+          { taskId },
+          auth.environmentName,
+        );
         const result = await DeleteTask(
           auth.wrikeToken,
           { taskId },

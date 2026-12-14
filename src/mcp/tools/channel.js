@@ -191,6 +191,12 @@ export const registerChannelTools = (server, serverUrl, auth) => {
         });
       }
       try {
+        // Rejects an id that is not a channel before anything is written.
+        await GetChannel(
+          auth.wrikeToken,
+          { channelId },
+          auth.environmentName,
+        );
         const result = await UpdateChannel(
           auth.wrikeToken,
           { channelId, formFields },
@@ -250,6 +256,12 @@ export const registerChannelTools = (server, serverUrl, auth) => {
         });
       }
       try {
+        // Rejects an id that is not a channel before anything is written.
+        await GetChannel(
+          auth.wrikeToken,
+          { channelId },
+          auth.environmentName,
+        );
         const result = await DeleteChannel(
           auth.wrikeToken,
           { channelId },

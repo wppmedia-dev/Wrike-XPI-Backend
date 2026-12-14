@@ -65,6 +65,15 @@ export const MUTATING_TOOL_PATTERN =
   /^(create|update|edit|delete|remove|add|set|move|copy|duplicate|archive|restore|share|unshare|assign|unassign|attach|complete|approve|reject|submit|cancel|reorder)/i;
 
 /**
+ * Verbs that mark a tool as a read. A proxied tool that is not annotated as
+ * read-only and starts with neither a read nor a write verb is treated as a
+ * write, so a new Wrike tool cannot run unconfirmed just because its verb is
+ * unfamiliar.
+ */
+const READ_TOOL_PATTERN =
+  /^(get|search|list|find|read|fetch|view|query|lookup|prepare)(_|$)/i;
+
+/**
  * Writes that can destroy or overwrite existing data — the MCP spec's
  * meaning of a destructive update. Drives both the preview's warning text
  * and the local tool's `destructiveHint`.
@@ -82,7 +91,10 @@ export const DESTRUCTIVE_TOOL_PATTERN =
 export const isMutatingTool = (tool) => {
   if (tool?.annotations?.readOnlyHint === false) return true;
   if (tool?.annotations?.destructiveHint === true) return true;
-  return MUTATING_TOOL_PATTERN.test(String(tool?.name || ""));
+  const name = String(tool?.name || "");
+  if (MUTATING_TOOL_PATTERN.test(name)) return true;
+  if (tool?.annotations?.readOnlyHint === true) return false;
+  return name !== "" && !READ_TOOL_PATTERN.test(name);
 };
 
 /**

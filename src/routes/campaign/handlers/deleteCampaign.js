@@ -1,4 +1,8 @@
-import { deleteFolder, getDatahubCustomFields } from "../../../utils/wrike";
+import {
+  deleteFolder,
+  getCustomFields,
+  getDatahubCustomFields,
+} from "../../../utils/wrike";
 import { translateDatahubRecordId } from "../utils/datahubRecordTranslator";
 export const DeleteCampaign = (wrikeToken, params, environmentName) => {
   return new Promise(async (resolve, reject) => {
@@ -47,6 +51,15 @@ export const DeleteCampaign = (wrikeToken, params, environmentName) => {
 
       const folderCustomFieldValues = {};
 
+      // The folder is already gone here, so a failed lookup only skips the
+      // translation of linked values; it must not report the delete as failed.
+      const customFieldsMaster = await getCustomFields(wrikeToken).catch(
+        () => null,
+      );
+      const cfMap = new Map(
+        (customFieldsMaster?.data || []).map((cf) => [cf.id, cf]),
+      );
+
       for (const [key, value] of Object.entries(datahubCustomFieldsData)) {
         if (!value.isReadable || !value.isCampaignField) continue;
 
@@ -65,7 +78,7 @@ export const DeleteCampaign = (wrikeToken, params, environmentName) => {
             cfData =
               wrikeFolderData?.data[0]?.customFields?.find(
                 (field) => field.id === value.cfId,
-              )?.value ?? "";
+              ) ?? "";
             cfValue = cfData?.value ?? "";
             break;
           default:

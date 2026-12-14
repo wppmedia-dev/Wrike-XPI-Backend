@@ -90,7 +90,7 @@ export const DeleteTask = (wrikeToken, params, environmentName) => {
             cfValue = cfData?.value ?? "";
             break;
           default:
-            fieldValue = "";
+            cfValue = "";
         }
 
         if (cfValue && cfValue?.startsWith("[") && cfValue?.endsWith("]")) {
