@@ -71,6 +71,14 @@ const { isMutatingTool } = require("../src/mcp/tools/confirmation");
     false,
   );
 
+  const { stripHidden, cleanDescription } = require("../src/mcp/tools/untrusted");
+  assert.deepStrictEqual(
+    stripHidden({ content: [{ type: "text", text: "a\u200Bb\u202Ec\u{E0041}\n" }], isError: true }),
+    { content: [{ type: "text", text: "abc\n" }], isError: true },
+  );
+  assert.strictEqual(stripHidden("\u{1F468}\u200D\u{1F4BB}"), "\u{1F468}\u200D\u{1F4BB}");
+  assert.strictEqual(cleanDescription("x".repeat(5000)).length, 4000);
+
   console.log("mcpWriteGuards: all assertions passed");
   process.exit(0);
 })().catch((err) => {

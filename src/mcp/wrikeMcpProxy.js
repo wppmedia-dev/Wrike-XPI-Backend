@@ -12,6 +12,7 @@ import {
   isDestructiveTool,
   isMutatingTool,
 } from "./tools/confirmation.js";
+import { cleanDescription } from "./tools/untrusted.js";
 
 const WRIKE_MCP_TIMEOUT_MS = 8000;
 const WRIKE_MCP_TOOLS_CACHE_TTL_SECONDS = 300;
@@ -101,7 +102,7 @@ const jsonSchemaPropertyToZod = (prop) => {
     }
   }
 
-  if (prop.description) schema = schema.describe(prop.description);
+  if (prop.description) schema = schema.describe(cleanDescription(prop.description));
   return schema;
 };
 
@@ -226,7 +227,7 @@ export const registerWrikeProxyTools = async (server, fastify, wrikeToken) => {
         localName,
         {
           description:
-            `[Wrike] ${tool.description || ""}`.trim() +
+            `[Wrike] ${cleanDescription(tool.description)}`.trim() +
             (gated ? CONFIRMATION_TOOL_NOTE : ""),
           inputSchema,
           annotations: gated
