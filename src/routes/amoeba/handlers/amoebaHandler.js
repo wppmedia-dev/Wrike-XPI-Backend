@@ -286,6 +286,10 @@ export const AmoebaHandler = (wrikeToken, req, environmentName) => {
       if (targetPolicyError)
         return reject({ statusCode: 400, message: targetPolicyError });
 
+      // Call the normalized, validated URL (dot segments resolved, origin and
+      // path already checked above) rather than the raw concatenated string.
+      const safeTargetUrl = new URL(fullTargetUrl).href;
+
       // -------------------- Executing target API call --------------------
       // Prepare headers for the target API
       // This is a proxy, so the caller's headers go through to the next stage
@@ -329,7 +333,7 @@ export const AmoebaHandler = (wrikeToken, req, environmentName) => {
 
       // Make the API call to the target URL
       const targetResponse = await GetResponseWithStatusCode(
-        fullTargetUrl,
+        safeTargetUrl,
         method,
         targetHeaders,
         req.rawFormBody
