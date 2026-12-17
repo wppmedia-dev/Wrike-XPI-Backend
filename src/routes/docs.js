@@ -93,12 +93,21 @@ module.exports = async function (fastify, opts) {
        The connection goes in as `xpiToken`, so the customer page can show one
        complete address to paste rather than a description of one.
 
-       The fallback is the development address on purpose: a deployment that
-       forgets to set the variable shows an address that exists rather than a
-       broken promise. Set it in every environment. */
+       Without an explicit override the address follows NODE_ENV:
+       development -> dev, staging -> stg, anything else (including
+       empty or production) -> live. */
+    const CALENDAR_SYNC_URLS = {
+      development: "https://rule.dev.gowrike.wppmedia.com/api/v1/calendarsync",
+      staging: "https://rule.stg.gowrike.wppmedia.com/api/v1/calendarsync",
+      live: "https://app.wrikexpi.groupm.com/api/v1/calendarsync",
+    };
+    const nodeEnv = (process.env.NODE_ENV || "").trim().toLowerCase();
     const calendarSyncUrl =
       process.env.CALENDAR_SYNC_ENDPOINT ||
-      "https://dev-api.gowrike.space/api/v1/calendarsync";
+      (nodeEnv === "development" || nodeEnv === "staging"
+        ? CALENDAR_SYNC_URLS[nodeEnv]
+        : CALENDAR_SYNC_URLS.live);
+
     const calendarSyncFeed = `${calendarSyncUrl}?xpiToken={XPIToken}`;
 
     /* The sign-in the setup page's button starts, with the chosen environment
@@ -173,8 +182,8 @@ module.exports = async function (fastify, opts) {
         <table>
           <thead><tr>${head.map((h) => `<th>${h}</th>`).join("")}</tr></thead>
           <tbody>${rows
-            .map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`)
-            .join("")}</tbody>
+        .map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`)
+        .join("")}</tbody>
         </table>
       </div>`;
 
@@ -227,39 +236,39 @@ module.exports = async function (fastify, opts) {
           <h2 class="pg-h2">What is MCP?</h2>
           <p class="pg-p">The <b>Model Context Protocol</b> is an open standard that lets AI assistants (like Claude, ChatGPT or Copilot) call tools on your behalf. WrikeXPI exposes an MCP endpoint that translates those tool calls into the same campaign, channel and task APIs used by the REST API — authenticated with your own token.</p>
           ${callout(
-            "info",
-            "One endpoint, many clients",
-            "The endpoint is a standard streamable-HTTP MCP server, so any MCP-capable assistant can connect to it.",
-          )}
+          "info",
+          "One endpoint, many clients",
+          "The endpoint is a standard streamable-HTTP MCP server, so any MCP-capable assistant can connect to it.",
+        )}
 
           <h2 class="pg-h2">How it works</h2>
           <div class="flow">
             ${[
-              [
-                "Copy your link",
-                "Grab the private MCP address for your environment.",
-              ],
-              [
-                "Paste into your assistant",
-                "Register it as a new connection or tool server.",
-              ],
-              [
-                "Sign in with Wrike",
-                "Authorize once through the OAuth screen.",
-              ],
-              [
-                "You're connected",
-                "Ask for campaigns, channels or tasks in plain language.",
-              ],
-            ]
-              .map(
-                ([t, d], i) => `
+            [
+              "Copy your link",
+              "Grab the private MCP address for your environment.",
+            ],
+            [
+              "Paste into your assistant",
+              "Register it as a new connection or tool server.",
+            ],
+            [
+              "Sign in with Wrike",
+              "Authorize once through the OAuth screen.",
+            ],
+            [
+              "You're connected",
+              "Ask for campaigns, channels or tasks in plain language.",
+            ],
+          ]
+            .map(
+              ([t, d], i) => `
               <div class="flow-step">
                 <span class="flow-n">${i + 1}</span>
                 <div><strong>${t}</strong><p>${d}</p></div>
               </div>`,
-              )
-              .join("")}
+            )
+            .join("")}
           </div>
 
           <div class="cta-row">
@@ -299,11 +308,11 @@ module.exports = async function (fastify, opts) {
             <div class="select-wrap">
               <select id="docs-env">
                 ${environments
-                  .map(
-                    (e) =>
-                      `<option value="${e.key}" data-url="${esc(e.url)}">${e.label}</option>`,
-                  )
-                  .join("")}
+            .map(
+              (e) =>
+                `<option value="${e.key}" data-url="${esc(e.url)}">${e.label}</option>`,
+            )
+            .join("")}
               </select>
               <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
             </div>
@@ -347,10 +356,10 @@ module.exports = async function (fastify, opts) {
             <p class="pg-p">Open <b>ChatGPT → Settings → Connectors</b>, add a connector, and paste the link.</p>
           </div>
           ${callout(
-            "info",
-            "More assistants",
-            "Any MCP-capable assistant (GitHub Copilot, Gemini, Windsurf…) accepts a streamable HTTP server URL the same way.",
-          )}
+              "info",
+              "More assistants",
+              "Any MCP-capable assistant (GitHub Copilot, Gemini, Windsurf…) accepts a streamable HTTP server URL the same way.",
+            )}
 
           <h2 class="pg-h2">3 · Sign in with Wrike</h2>
           <p class="pg-p">The first tool call opens Wrike's sign-in screen. Approve it once and your assistant can act on your workspace.</p>
@@ -358,10 +367,10 @@ module.exports = async function (fastify, opts) {
           <h2 class="pg-h2">4 · Test the connection</h2>
           <p class="pg-p">Ask something like <em>“List my recent campaigns”</em>. You should see real data returned.</p>
           ${callout(
-            "warn",
-            "Tools use your permissions",
-            "The assistant can only do what your Wrike account allows — it never gets more access than you have.",
-          )}`,
+              "warn",
+              "Tools use your permissions",
+              "The assistant can only do what your Wrike account allows — it never gets more access than you have.",
+            )}`,
       },
       {
         id: "mcp/tools",
@@ -376,41 +385,41 @@ module.exports = async function (fastify, opts) {
           <p class="pg-lede">The MCP server exposes the full campaign / channel / task toolbox, plus a DataHub field explorer.</p>
 
           ${table(
-            ["Tool", "What it does"],
+          ["Tool", "What it does"],
+          [
             [
-              [
-                "<code>xtend_campaign_list</code>",
-                "List campaigns with OData filters.",
-              ],
-              [
-                "<code>xtend_campaign_create</code>",
-                "Create a campaign from a request form.",
-              ],
-              ["<code>xtend_campaign_get</code>", "Read a single campaign."],
-              ["<code>xtend_campaign_update</code>", "Update campaign fields."],
-              ["<code>xtend_campaign_delete</code>", "Delete a campaign."],
-              ["<code>xtend_channel_list</code>", "List channels under a campaign."],
-              ["<code>xtend_channel_get</code>", "Read a single channel."],
-              ["<code>xtend_channel_update</code>", "Update channel fields."],
-              ["<code>xtend_channel_delete</code>", "Delete a channel."],
-              [
-                "<code>xtend_task_list_campaign</code> / <code>xtend_task_list_channel</code>",
-                "List tasks for a campaign or channel.",
-              ],
-              ["<code>xtend_task_get</code>", "Read a single task."],
-              ["<code>xtend_task_update</code>", "Update task fields."],
-              ["<code>xtend_task_delete</code>", "Delete a task."],
-              [
-                "<code>xtend_datahub_list_fields</code>",
-                "Discover DataHub field mappings.",
-              ],
+              "<code>xtend_campaign_list</code>",
+              "List campaigns with OData filters.",
             ],
-          )}
+            [
+              "<code>xtend_campaign_create</code>",
+              "Create a campaign from a request form.",
+            ],
+            ["<code>xtend_campaign_get</code>", "Read a single campaign."],
+            ["<code>xtend_campaign_update</code>", "Update campaign fields."],
+            ["<code>xtend_campaign_delete</code>", "Delete a campaign."],
+            ["<code>xtend_channel_list</code>", "List channels under a campaign."],
+            ["<code>xtend_channel_get</code>", "Read a single channel."],
+            ["<code>xtend_channel_update</code>", "Update channel fields."],
+            ["<code>xtend_channel_delete</code>", "Delete a channel."],
+            [
+              "<code>xtend_task_list_campaign</code> / <code>xtend_task_list_channel</code>",
+              "List tasks for a campaign or channel.",
+            ],
+            ["<code>xtend_task_get</code>", "Read a single task."],
+            ["<code>xtend_task_update</code>", "Update task fields."],
+            ["<code>xtend_task_delete</code>", "Delete a task."],
+            [
+              "<code>xtend_datahub_list_fields</code>",
+              "Discover DataHub field mappings.",
+            ],
+          ],
+        )}
           ${callout(
-            "info",
-            "Field names",
-            "Filter field names are the DataHub <b>short codes</b> (e.g. <code>campaignname</code>, <code>agency</code>, <code>campaignbudget</code>).",
-          )}`,
+          "info",
+          "Field names",
+          "Filter field names are the DataHub <b>short codes</b> (e.g. <code>campaignname</code>, <code>agency</code>, <code>campaignbudget</code>).",
+        )}`,
       },
       {
         id: "mcp/security",
@@ -427,10 +436,10 @@ module.exports = async function (fastify, opts) {
           <h2 class="pg-h2">Bearer authentication</h2>
           <p class="pg-p">Every MCP request is authenticated with an OAuth <b>bearer token</b> on the <code>Authorization</code> header. The token is resolved once per request and threaded into every tool call server-side.</p>
           ${callout(
-            "tip",
-            "Never in context",
-            "Credentials are resolved by the server and never injected into the LLM context window.",
-          )}
+          "tip",
+          "Never in context",
+          "Credentials are resolved by the server and never injected into the LLM context window.",
+        )}
 
           <h2 class="pg-h2">Flow at a glance</h2>
           <ol class="ordered">
@@ -448,10 +457,10 @@ module.exports = async function (fastify, opts) {
           <p class="pg-p">A tool call this token is not permitted to make comes back as a failed result rather than as a transport error, so the assistant reads the reason instead of retrying: it names the module and the action that were missing, and says plainly not to route the same change through another tool.</p>
           <p class="pg-p">That result, and any <code>401</code> or <code>403</code> from the endpoint itself, also carries a <b>reference</b>: <code>XPI-MCP-4K7P2QWD</code>. The <code>MCP</code> in the middle says an agent's call was refused, so it reads correctly before anyone opens the console. The same string is on the request's row in the activity log, which is where an administrator sees the decision that was made and what was sent back.</p>
           ${callout(
-            "tip",
-            "Reporting a refusal",
-            "Keep the reference from the message. It turns “the assistant said FORBIDDEN” into one lookup in the console instead of a search by timestamp.",
-          )}`,
+          "tip",
+          "Reporting a refusal",
+          "Keep the reference from the message. It turns “the assistant said FORBIDDEN” into one lookup in the console instead of a search by timestamp.",
+        )}`,
       },
       {
         id: "mcp/tokens",
@@ -467,41 +476,41 @@ module.exports = async function (fastify, opts) {
 
           <h2 class="pg-h2">The two tokens</h2>
           ${table(
-            ["", "Access token", "Refresh token"],
+          ["", "Access token", "Refresh token"],
+          [
             [
-              [
-                "<b>Used for</b>",
-                "Every call to the MCP endpoint (<code>Authorization: Bearer …</code>).",
-                "Only to get a new access token, at <code>/oauth/token</code>.",
-              ],
-              [
-                "<b>Lifetime</b>",
-                "Short (about an hour by default).",
-                "Longer (days by default).",
-              ],
-              [
-                "<b>Set by</b>",
-                "An administrator, in the console settings.",
-                "An administrator, in the console settings.",
-              ],
-              [
-                "<b>After it is used</b>",
-                "Keeps working until it expires.",
-                "<b>Replaced</b> with a new one every time. Each can be used once.",
-              ],
+              "<b>Used for</b>",
+              "Every call to the MCP endpoint (<code>Authorization: Bearer …</code>).",
+              "Only to get a new access token, at <code>/oauth/token</code>.",
             ],
-          )}
+            [
+              "<b>Lifetime</b>",
+              "Short (about an hour by default).",
+              "Longer (days by default).",
+            ],
+            [
+              "<b>Set by</b>",
+              "An administrator, in the console settings.",
+              "An administrator, in the console settings.",
+            ],
+            [
+              "<b>After it is used</b>",
+              "Keeps working until it expires.",
+              "<b>Replaced</b> with a new one every time. Each can be used once.",
+            ],
+          ],
+        )}
           <p class="pg-p">The sign-in response tells the assistant both lifetimes' starting point: <code>expires_in</code> is the access token's lifetime in seconds.</p>
           ${codeBlock(
-            "json",
-            `{
+          "json",
+          `{
   "access_token": "eyJ…",
   "token_type": "Bearer",
   "expires_in": 3600,
   "refresh_token": "…"
 }`,
-            "Sign-in response · POST /oauth/token",
-          )}
+          "Sign-in response · POST /oauth/token",
+        )}
 
           <h2 class="pg-h2">What the assistant does when the token expires</h2>
           <ol class="ordered">
@@ -511,50 +520,50 @@ module.exports = async function (fastify, opts) {
             <li>It repeats the original call. You see nothing.</li>
           </ol>
           ${codeBlock(
-            "bash",
-            `curl -X POST "${appUrl}/oauth/token" \\
+          "bash",
+          `curl -X POST "${appUrl}/oauth/token" \\
   -H "Content-Type: application/x-www-form-urlencoded" \\
   -d "grant_type=refresh_token" \\
   -d "refresh_token=<refresh_token>"`,
-            "Refresh request",
-          )}
+          "Refresh request",
+        )}
           <p class="pg-p">The reply has the same shape as the sign-in response: a new <code>access_token</code>, <code>expires_in</code> and a new <code>refresh_token</code>.</p>
 
           <h2 class="pg-h2">Always keep the newest refresh token</h2>
           <p class="pg-p">Each refresh token works once. The reply to a refresh carries the next one, and that is the only copy that will work next time.</p>
           ${callout(
-            "warn",
-            "Replaying an old refresh token signs you out",
-            "A refresh token that was already used is tolerated for about 20 seconds, so a retry after a lost reply still works. After that, presenting it again is treated as a leaked copy and the <b>whole sign-in is revoked</b>, access tokens included. Save the new token as soon as the reply arrives, and refresh from one place at a time.",
-          )}
+          "warn",
+          "Replaying an old refresh token signs you out",
+          "A refresh token that was already used is tolerated for about 20 seconds, so a retry after a lost reply still works. After that, presenting it again is treated as a leaked copy and the <b>whole sign-in is revoked</b>, access tokens included. Save the new token as soon as the reply arrives, and refresh from one place at a time.",
+        )}
 
           <h2 class="pg-h2">If the refresh fails</h2>
           ${table(
-            ["Reply", "Meaning", "What to do"],
+          ["Reply", "Meaning", "What to do"],
+          [
             [
-              [
-                "<code>400</code> <code>invalid_grant</code>",
-                "The refresh token has expired, was already used, or the sign-in was revoked.",
-                "Start the sign-in again. Retrying will not help.",
-              ],
-              [
-                "<code>503</code> <code>temporarily_unavailable</code>",
-                "The service could not answer just now. The refresh token is still good.",
-                "Wait a moment and retry with the <b>same</b> refresh token.",
-              ],
+              "<code>400</code> <code>invalid_grant</code>",
+              "The refresh token has expired, was already used, or the sign-in was revoked.",
+              "Start the sign-in again. Retrying will not help.",
             ],
-          )}
+            [
+              "<code>503</code> <code>temporarily_unavailable</code>",
+              "The service could not answer just now. The refresh token is still good.",
+              "Wait a moment and retry with the <b>same</b> refresh token.",
+            ],
+          ],
+        )}
           <p class="pg-p">The refresh token's lifetime restarts every time it is used, so a connection that keeps being used stays signed in. One that sits idle for longer than the refresh lifetime needs a new sign-in.</p>
 
           <h2 class="pg-h2">Signing out</h2>
           <p class="pg-p">To end a connection, send either token (the refresh token or the access token) to the revocation endpoint. This switches off the refresh token <b>and</b> the access tokens issued with it. It always answers <code>200</code>, whether or not the token was known. An assistant that just forgets its tokens without calling this leaves the sign-in alive on the server until the refresh token expires.</p>
           ${codeBlock(
-            "bash",
-            `curl -X POST "${appUrl}/oauth/revoke" \\
+          "bash",
+          `curl -X POST "${appUrl}/oauth/revoke" \\
   -H "Content-Type: application/x-www-form-urlencoded" \\
   -d "token=<refresh_token or access_token>"`,
-            "Revoke",
-          )}
+          "Revoke",
+        )}
           <p class="pg-p">An administrator can also revoke a connection from the console.</p>
 
           <h2 class="pg-h2">Where the endpoints are advertised</h2>
@@ -564,10 +573,10 @@ module.exports = async function (fastify, opts) {
             <li><code>/.well-known/oauth-authorization-server</code>, which lists <code>token_endpoint</code>, <code>revocation_endpoint</code> and <code>grant_types_supported</code> (<code>authorization_code</code>, <code>refresh_token</code>).</li>
           </ul>
           ${callout(
-            "info",
-            "The XPI API token is different",
-            "The long-lived token used with the REST API is not refreshed: it is valid for a fixed period and then you sign in again. This page is only about MCP connections.",
-          )}`,
+          "info",
+          "The XPI API token is different",
+          "The long-lived token used with the REST API is not refreshed: it is valid for a fixed period and then you sign in again. This page is only about MCP connections.",
+        )}`,
       },
       {
         id: "mcp/architecture",
@@ -582,11 +591,11 @@ module.exports = async function (fastify, opts) {
           <p class="pg-lede">WrikeXPI runs two MCP roles at once: it is an MCP server any assistant can connect to, and internally, it is also an MCP client that connects out to Wrike's own hosted MCP server.</p>
 
           ${viewSwitch(
-            `
+          `
             <p class="pg-p">The server is created once in <code>src/mcp/index.js</code>, named <code>wrikexpi-mcp</code>, and registers five native tool groups plus — conditionally — a set of proxied Wrike tools:</p>
             ${codeBlock(
-              "js",
-              `// src/mcp/index.js:62-99
+            "js",
+            `// src/mcp/index.js:62-99
 export const createMcpServer = async (fastify, serverUrl, auth) => {
   const server = new McpServer({ name: "wrikexpi-mcp", ... });
 
@@ -602,54 +611,54 @@ export const createMcpServer = async (fastify, serverUrl, auth) => {
   }
   return server;
 };`,
-              "src/mcp/index.js",
-            )}
+            "src/mcp/index.js",
+          )}
             <p class="pg-p">Reachable over real MCP Streamable HTTP, wired in <code>src/plugins/mcp.js</code>: <code>POST /mcp</code>, <code>POST /mcp/:environmentId</code>, and a <code>GET</code> health check. Auth is a bearer token resolved once per request via <code>resolveAuth</code> (<code>src/mcp/tools/auth.js</code>) — never a tool-call parameter.</p>
 
             <h3 class="pg-h3">The Wrike proxy</h3>
             <p class="pg-p"><code>src/mcp/wrikeMcpProxy.js</code> opens a second, outbound MCP connection — this server acting as a <em>client</em> — to Wrike's own hosted endpoint.</p>
             ${table(
-              ["Step", "What happens", "Source"],
+            ["Step", "What happens", "Source"],
+            [
               [
-                [
-                  "Connect",
-                  "Opens <code>StreamableHTTPClientTransport</code> to <code>process.env.WRIKE_MCP_URL</code>, authenticated with the same Wrike OAuth token already decrypted for REST calls.",
-                  "<code>wrikeMcpProxy.js:38-60</code>",
-                ],
-                [
-                  "Discover",
-                  "<code>client.listTools()</code> fetches Wrike's tool catalog. Cached in Redis for 300s.",
-                  "<code>wrikeMcpProxy.js:131-157</code>",
-                ],
-                [
-                  "Register",
-                  "Every returned tool is re-registered on our server, renamed <code>wrike_&lt;name&gt;</code>.",
-                  "<code>wrikeMcpProxy.js:204-262</code>",
-                ],
-                [
-                  "Gate",
-                  "A tool that writes (per Wrike's annotations, or its <code>create_*</code>/<code>update_*</code>/<code>delete_*</code> name) refuses the first call and returns a preview until <code>confirm: true</code> arrives. The flag is stripped before forwarding, so Wrike never sees it.",
-                  "<code>wrikeMcpProxy.js:236-251</code>, <code>src/mcp/tools/confirmation.js</code>",
-                ],
-                [
-                  "Forward",
-                  "A call to any <code>wrike_*</code> tool opens a fresh connection and runs <code>client.callTool(...)</code>, relaying the result back.",
-                  "<code>wrikeMcpProxy.js:164-185</code>",
-                ],
-                [
-                  "Fail safe",
-                  "Any error is caught and returns <code>[]</code> — native tools are unaffected.",
-                  "<code>wrikeMcpProxy.js:149-153</code>",
-                ],
+                "Connect",
+                "Opens <code>StreamableHTTPClientTransport</code> to <code>process.env.WRIKE_MCP_URL</code>, authenticated with the same Wrike OAuth token already decrypted for REST calls.",
+                "<code>wrikeMcpProxy.js:38-60</code>",
               ],
-            )}
+              [
+                "Discover",
+                "<code>client.listTools()</code> fetches Wrike's tool catalog. Cached in Redis for 300s.",
+                "<code>wrikeMcpProxy.js:131-157</code>",
+              ],
+              [
+                "Register",
+                "Every returned tool is re-registered on our server, renamed <code>wrike_&lt;name&gt;</code>.",
+                "<code>wrikeMcpProxy.js:204-262</code>",
+              ],
+              [
+                "Gate",
+                "A tool that writes (per Wrike's annotations, or its <code>create_*</code>/<code>update_*</code>/<code>delete_*</code> name) refuses the first call and returns a preview until <code>confirm: true</code> arrives. The flag is stripped before forwarding, so Wrike never sees it.",
+                "<code>wrikeMcpProxy.js:236-251</code>, <code>src/mcp/tools/confirmation.js</code>",
+              ],
+              [
+                "Forward",
+                "A call to any <code>wrike_*</code> tool opens a fresh connection and runs <code>client.callTool(...)</code>, relaying the result back.",
+                "<code>wrikeMcpProxy.js:164-185</code>",
+              ],
+              [
+                "Fail safe",
+                "Any error is caught and returns <code>[]</code> — native tools are unaffected.",
+                "<code>wrikeMcpProxy.js:149-153</code>",
+              ],
+            ],
+          )}
             ${callout("info", "The address is Wrike's, not ours", "<code>WRIKE_MCP_URL=https://mcp.wrike.com/v2</code> (<code>.env</code>) is Wrike's own published MCP service.")}
 
             <h3 class="pg-h3">Where the token actually lives</h3>
             <p class="pg-p">There is no direct path from an external MCP client straight to Wrike — every request crosses through our server first. The Wrike OAuth token itself is encrypted at rest in Postgres (<code>user_tokens</code>), decrypted per request by <code>authentication.js</code>, and reused as the bearer credential when calling out to Wrike's MCP. It is never handed to the connecting assistant.</p>
             ${callout("warn", "No shortcut exists", "An external client cannot skip our server and call mcp.wrike.com directly — it has no route to the token that authenticates that call.")}
             `,
-            `
+          `
             <p class="pg-p">Think of our app as a <b>front desk</b>. An AI assistant asks the front desk for something, and the front desk decides how to get it done — two different ways:</p>
             <ul class="ordered" style="list-style:disc; padding-left:22px;">
               <li><b>Handle it itself</b>, using tools our team built for how we use Wrike — campaigns, channels, tasks.</li>
@@ -660,7 +669,7 @@ export const createMcpServer = async (fastify, serverUrl, auth) => {
             <p class="pg-p">The assistant only ever sees <b>one</b> combined list of things it can do — it never has to know which side actually answered.</p>
             ${callout("warn", "No shortcut exists", "The assistant has no way to reach Wrike directly, skipping our app — it never holds the key that would let it.")}
             `,
-          )}`,
+        )}`,
       },
       {
         id: "mcp/instructions",
@@ -675,99 +684,99 @@ export const createMcpServer = async (fastify, serverUrl, auth) => {
           <p class="pg-lede">There's no single master prompt. Guidance lives at two levels, and every native tool has an explicit relationship to its Wrike counterpart, if one exists.</p>
 
           ${viewSwitch(
-            `
+          `
             <h3 class="pg-h3">Layer 1 — server-level instructions</h3>
             <p class="pg-p">One constant, <code>MCP_INSTRUCTIONS</code>, defined in <code>src/mcp/index.js:18-49</code>, passed as the SDK's <code>instructions</code> field at handshake time.</p>
             ${codeBlock(
-              "text",
-              `HOW TO CHOOSE — avoid conflict
+            "text",
+            `HOW TO CHOOSE — avoid conflict
 - Let the resource decide the family, not the tool list: XPI-managed
   resource -> XPI tool; a generic Wrike item/space/user/approval/
   comment/etc. -> wrike_* tool.
 - Never call an XPI tool and a wrike_* tool for the same job.
 - If an expected wrike_* tool is missing, fall back to the XPI
   toolset or tell the user it is unavailable.`,
-              "src/mcp/index.js:28-31",
-            )}
+            "src/mcp/index.js:28-31",
+          )}
             <h3 class="pg-h3">Layer 2 — per-tool instructions</h3>
             <p class="pg-p">Each tool's own <code>description</code> string names its counterpart directly and explains why to prefer one over the other:</p>
             ${codeBlock(
-              "js",
-              `// src/mcp/tools/task.js:220-226
+            "js",
+            `// src/mcp/tools/task.js:220-226
 description:
   "Update an XPI task by its Wrike task ID... " +
   "Prefer this over wrike_update_items for XPI task data — " +
   "wrike_update_items writes raw custom field IDs directly and " +
   "bypasses XPI field mapping/validation."`,
-              "src/mcp/tools/task.js",
-            )}
+            "src/mcp/tools/task.js",
+          )}
 
             <h3 class="pg-h3">Three safeguards against name collisions</h3>
             ${table(
-              ["Safeguard", "How it works"],
+            ["Safeguard", "How it works"],
+            [
               [
-                [
-                  "Rename on arrival",
-                  "<code>server.registerTool(&quot;wrike_&quot; + tool.name, ...)</code> — every borrowed tool is registered under a distinct prefixed name before the assistant ever sees a tool list.",
-                ],
-                [
-                  "Explicit cross-reference",
-                  "Native descriptions name the exact <code>wrike_*</code> tool to compare against, not a vague pointer — the assistant can look it up.",
-                ],
-                [
-                  "Conditional registration",
-                  "<code>wrike_*</code> tools only exist when <code>auth?.wrikeToken</code> is set and Wrike's MCP actually returned a tool list — when it's unreachable, there is nothing to conflict with.",
-                ],
+                "Rename on arrival",
+                "<code>server.registerTool(&quot;wrike_&quot; + tool.name, ...)</code> — every borrowed tool is registered under a distinct prefixed name before the assistant ever sees a tool list.",
               ],
-            )}
+              [
+                "Explicit cross-reference",
+                "Native descriptions name the exact <code>wrike_*</code> tool to compare against, not a vague pointer — the assistant can look it up.",
+              ],
+              [
+                "Conditional registration",
+                "<code>wrike_*</code> tools only exist when <code>auth?.wrikeToken</code> is set and Wrike's MCP actually returned a tool list — when it's unreachable, there is nothing to conflict with.",
+              ],
+            ],
+          )}
 
             <h3 class="pg-h3">Full tool roster</h3>
             ${table(
-              ["XPI tool", "Wrike counterpart", "Reasoning"],
+            ["XPI tool", "Wrike counterpart", "Reasoning"],
+            [
               [
-                [
-                  "<code>xtend_datahub_list_fields</code>",
-                  "<i>none</i>",
-                  "The short-code field dictionary every other XPI tool depends on.",
-                ],
-                [
-                  "<code>xtend_campaign_create</code>",
-                  "<code>wrike_create_project_folder_item</code>",
-                  "Goes through the request-form workflow XPI campaigns require.",
-                ],
-                [
-                  "<code>*_update</code> (campaign/channel/task)",
-                  "<code>wrike_update_items</code>",
-                  "Applies field validation; the raw tool writes unvalidated custom-field IDs.",
-                ],
-                [
-                  "<code>*_delete</code> (campaign/channel/task)",
-                  "<i>none</i>",
-                  '"This is the ONLY delete operation exposed — Wrike\'s MCP tools do not provide a delete."',
-                ],
-                [
-                  "<code>xtend_task_get</code> / <code>xtend_task_list_*</code>",
-                  "<code>wrike_get_item_details</code>, <code>wrike_get_items_children</code>",
-                  "Validates XPI task type and translates fields to short codes.",
-                ],
-                [
-                  "<code>xtend_ids_convert</code>",
-                  "<i>none</i>",
-                  "Converts legacy API v2 IDs — pure XPI plumbing.",
-                ],
-                [
-                  "<i>none</i>",
-                  "<code>wrike_get_approvals</code>, <code>wrike_*_comment</code>, <code>wrike_get_my_inbox</code>, <code>wrike_search_users</code>, <code>wrike_search_spaces</code>, attachments",
-                  "Ground XPI never modeled — comments, approvals, users, spaces.",
-                ],
+                "<code>xtend_datahub_list_fields</code>",
+                "<i>none</i>",
+                "The short-code field dictionary every other XPI tool depends on.",
               ],
-            )}
+              [
+                "<code>xtend_campaign_create</code>",
+                "<code>wrike_create_project_folder_item</code>",
+                "Goes through the request-form workflow XPI campaigns require.",
+              ],
+              [
+                "<code>*_update</code> (campaign/channel/task)",
+                "<code>wrike_update_items</code>",
+                "Applies field validation; the raw tool writes unvalidated custom-field IDs.",
+              ],
+              [
+                "<code>*_delete</code> (campaign/channel/task)",
+                "<i>none</i>",
+                '"This is the ONLY delete operation exposed — Wrike\'s MCP tools do not provide a delete."',
+              ],
+              [
+                "<code>xtend_task_get</code> / <code>xtend_task_list_*</code>",
+                "<code>wrike_get_item_details</code>, <code>wrike_get_items_children</code>",
+                "Validates XPI task type and translates fields to short codes.",
+              ],
+              [
+                "<code>xtend_ids_convert</code>",
+                "<i>none</i>",
+                "Converts legacy API v2 IDs — pure XPI plumbing.",
+              ],
+              [
+                "<i>none</i>",
+                "<code>wrike_get_approvals</code>, <code>wrike_*_comment</code>, <code>wrike_get_my_inbox</code>, <code>wrike_search_users</code>, <code>wrike_search_spaces</code>, attachments",
+                "Ground XPI never modeled — comments, approvals, users, spaces.",
+              ],
+            ],
+          )}
             ${callout("tip", "The pattern", "XPI wins wherever it layers meaning onto a resource (short codes, validation, request-forms). Wrike wins wherever the resource is something XPI never modeled — comments, approvals, users, spaces.")}
 
             <h3 class="pg-h3">Worked example</h3>
             <p class="pg-p"><b>Request:</b> "Set task <code>MQAAAAELy_uV</code> to In Progress." (1) Server rule: resource is a task. (2) <code>xtend_task_update</code>'s own text names <code>wrike_update_items</code> and the risk. (3) <code>taskstatus</code> is a short code Wrike's tool can't interpret. <b>Result:</b> <code>xtend_task_update</code> is called; <code>wrike_update_items</code> is never touched.</p>
             `,
-            `
+          `
             <h3 class="pg-h3">The general rulebook</h3>
             ${callout("info", "In plain words", `"Let the type of thing you're working with decide which toolkit to use — if it's an XPI campaign, channel, or task, use our tools; if it's a general Wrike item, comment, approval, or person, use Wrike's tools. Never use both for the same job."`)}
             <h3 class="pg-h3">The note on each tool</h3>
@@ -779,40 +788,40 @@ description:
 
             <h3 class="pg-h3">What each tool does</h3>
             ${table(
-              ["What it's for", "Type", "In plain words"],
+            ["What it's for", "Type", "In plain words"],
+            [
               [
-                [
-                  "Look up field names",
-                  "Our tool",
-                  "Gives the assistant the dictionary of field names our campaigns/tasks use.",
-                ],
-                [
-                  "Create / update / delete a campaign, channel, or task",
-                  "Our tool",
-                  "Applies our validation and friendly names. Deleting has no Wrike equivalent at all.",
-                ],
-                [
-                  "View a task, or list tasks",
-                  "Our tool",
-                  "Confirms the item is really one of ours and shows friendly field names.",
-                ],
-                [
-                  "Convert an old ID",
-                  "Our tool",
-                  "Translates outdated links — nothing on Wrike's side does this.",
-                ],
-                [
-                  "Search any Wrike item, approvals, comments, inbox, people, spaces, attachments",
-                  "Wrike's tool",
-                  "General Wrike actions we never built our own version of.",
-                ],
+                "Look up field names",
+                "Our tool",
+                "Gives the assistant the dictionary of field names our campaigns/tasks use.",
               ],
-            )}
+              [
+                "Create / update / delete a campaign, channel, or task",
+                "Our tool",
+                "Applies our validation and friendly names. Deleting has no Wrike equivalent at all.",
+              ],
+              [
+                "View a task, or list tasks",
+                "Our tool",
+                "Confirms the item is really one of ours and shows friendly field names.",
+              ],
+              [
+                "Convert an old ID",
+                "Our tool",
+                "Translates outdated links — nothing on Wrike's side does this.",
+              ],
+              [
+                "Search any Wrike item, approvals, comments, inbox, people, spaces, attachments",
+                "Wrike's tool",
+                "General Wrike actions we never built our own version of.",
+              ],
+            ],
+          )}
 
             <h3 class="pg-h3">Watching an overlap resolve</h3>
             <p class="pg-p"><b>Request:</b> "Set this task to In Progress." Either toolkit could technically do it. The general rulebook says "let the type decide" — but that's not enough alone. Our tool's own note breaks the tie by naming the risk in Wrike's version. And "In Progress" is written using our friendly status name, which Wrike's tool can't interpret. <b>Result:</b> our tool handles it; Wrike's version is never touched.</p>
             `,
-          )}`,
+        )}`,
       },
       {
         id: "mcp/extending",
@@ -827,42 +836,42 @@ description:
           <p class="pg-lede">Five places, ranked lightest-touch to most involved. "Ask for confirmation before deleting something" is used below as the running example.</p>
 
           ${viewSwitch(
-            `
+          `
             ${table(
-              ["#", "Extension point", "Where"],
+            ["#", "Extension point", "Where"],
+            [
               [
-                [
-                  "1",
-                  "Per-tool description text",
-                  "<code>src/mcp/tools/*.js</code> — edit the <code>description</code> string inside a <code>server.registerTool(...)</code> call.",
-                ],
-                [
-                  "2",
-                  "Server-level instructions",
-                  "<code>src/mcp/index.js:18-49</code> — edit <code>MCP_INSTRUCTIONS</code>. Applies to every tool at once.",
-                ],
-                [
-                  "3",
-                  "Tool annotations",
-                  "<code>annotations: { destructiveHint: true, ... }</code> — advisory metadata some MCP clients render their own warning UI from. A request to the client, not something this server can enforce.",
-                ],
-                [
-                  "4",
-                  "Two-step confirm gate <em>(in place today)</em>",
-                  "<code>src/mcp/tools/confirmation.js</code> — a <code>confirm</code> field plus an <code>isConfirmed()</code> guard at the top of the handler. A call without <code>confirm: true</code> writes nothing and returns a preview of the change instead. Enforced by this server, so it needs no client support.",
-                ],
-                [
-                  "5",
-                  "Elicitation",
-                  "<code>server.elicitInput({ mode: 'form', ... })</code> — a real confirmation prompt the <em>client</em> renders. Not used anywhere in this codebase today; requires the connecting client to support it.",
-                ],
+                "1",
+                "Per-tool description text",
+                "<code>src/mcp/tools/*.js</code> — edit the <code>description</code> string inside a <code>server.registerTool(...)</code> call.",
               ],
-            )}
+              [
+                "2",
+                "Server-level instructions",
+                "<code>src/mcp/index.js:18-49</code> — edit <code>MCP_INSTRUCTIONS</code>. Applies to every tool at once.",
+              ],
+              [
+                "3",
+                "Tool annotations",
+                "<code>annotations: { destructiveHint: true, ... }</code> — advisory metadata some MCP clients render their own warning UI from. A request to the client, not something this server can enforce.",
+              ],
+              [
+                "4",
+                "Two-step confirm gate <em>(in place today)</em>",
+                "<code>src/mcp/tools/confirmation.js</code> — a <code>confirm</code> field plus an <code>isConfirmed()</code> guard at the top of the handler. A call without <code>confirm: true</code> writes nothing and returns a preview of the change instead. Enforced by this server, so it needs no client support.",
+              ],
+              [
+                "5",
+                "Elicitation",
+                "<code>server.elicitInput({ mode: 'form', ... })</code> — a real confirmation prompt the <em>client</em> renders. Not used anywhere in this codebase today; requires the connecting client to support it.",
+              ],
+            ],
+          )}
             <h3 class="pg-h3">Where the gate lives</h3>
             <p class="pg-p">Option 4 is already wired into all five native tool files and the Wrike proxy, so a new write tool only needs three lines to join it:</p>
             ${codeBlock(
-              "js",
-              `// src/mcp/tools/*.js — the shape every update/delete tool already follows
+            "js",
+            `// src/mcp/tools/*.js — the shape every update/delete tool already follows
 inputSchema: {
   taskId: z.string().describe("..."),
   confirm: confirmField("update to this task"),   // NEW — user approval
@@ -885,15 +894,15 @@ async ({ taskId, confirm }, extra) => {
   // unchanged from here down
   const result = await UpdateTask(auth.wrikeToken, { taskId }, auth.environmentName);
   ...`,
-              "src/mcp/tools/confirmation.js",
-            )}
+            "src/mcp/tools/confirmation.js",
+          )}
             ${callout("warn", "Why a flag and not a prompt", "The gate cannot be skipped by the model: without <code>confirm: true</code> the write path is never reached, and <code>isConfirmed</code> accepts only a strict boolean <code>true</code>. Repeating the call without the flag just returns the same preview, so there is no way to hammer through it.")}
 
             <h3 class="pg-h3">Worked example — an elicitation prompt for <code>xtend_task_delete</code></h3>
             <p class="pg-p"><code>xtend_task_delete</code> is already gated by option 4, so an unconfirmed delete cannot happen today. This example is for layering the client's own rendered prompt on top of that guarantee.</p>
             ${codeBlock(
-              "js",
-              `// src/mcp/tools/task.js — inside task_delete's handler
+            "js",
+            `// src/mcp/tools/task.js — inside task_delete's handler
 async ({ taskId }, extra) => {
   if (!auth) return getAuthError(serverUrl);
 
@@ -917,38 +926,38 @@ async ({ taskId }, extra) => {
   // unchanged from here down
   const result = await DeleteTask(auth.wrikeToken, { taskId }, auth.environmentName);
   ...`,
-              "src/mcp/tools/task.js",
-            )}
+            "src/mcp/tools/task.js",
+          )}
             ${callout("warn", "Caveat", "Elicitation is a capability the connecting client must declare support for — this server cannot force it. Pair it with the gate in option 4, which holds regardless of what the client supports.")}
 
             <h3 class="pg-h3">Other asks, mapped to an extension point</h3>
             ${table(
-              ["Ask", "Extension point", "Where"],
+            ["Ask", "Extension point", "Where"],
+            [
               [
-                [
-                  "Cap deletes per session",
-                  "Handler code",
-                  "Add a counter check inside the handler, like <code>xtend_ids_convert</code>'s existing <code>MAX_IDS_PER_CALL</code> cap (<code>ids.js:16</code>).",
-                ],
-                [
-                  "Hide specific <code>wrike_*</code> tools",
-                  "<code>wrikeMcpProxy.js:204-262</code>",
-                  "Add a name-based filter on <code>tools</code> before the <code>.forEach</code> loop in <code>registerWrikeProxyTools</code>.",
-                ],
-                [
-                  "Log every individual tool call as its own row",
-                  "<code>src/plugins/mcp.js</code> + <code>SetMcpTools</code>",
-                  'Already solved for "which tool": the gate (src/mcp/index.js <code>installPermissionGate</code>) reports every call, and its name is written onto the request\'s activity row. Rows are still one per HTTP request, so an agent batching several tool calls in one POST appears as one row listing them. Making it a row per call means writing from the gate itself and deciding whether to keep the request row as well.',
-                ],
-                [
-                  "Extra approval on high-value fields (e.g. budget)",
-                  "① + ⑤ combined",
-                  "Describe the rule in <code>xtend_campaign_update</code>'s description, then gate an <code>elicitInput</code> call on whether <code>formFields.campaignbudget</code> is present.",
-                ],
+                "Cap deletes per session",
+                "Handler code",
+                "Add a counter check inside the handler, like <code>xtend_ids_convert</code>'s existing <code>MAX_IDS_PER_CALL</code> cap (<code>ids.js:16</code>).",
               ],
-            )}
+              [
+                "Hide specific <code>wrike_*</code> tools",
+                "<code>wrikeMcpProxy.js:204-262</code>",
+                "Add a name-based filter on <code>tools</code> before the <code>.forEach</code> loop in <code>registerWrikeProxyTools</code>.",
+              ],
+              [
+                "Log every individual tool call as its own row",
+                "<code>src/plugins/mcp.js</code> + <code>SetMcpTools</code>",
+                'Already solved for "which tool": the gate (src/mcp/index.js <code>installPermissionGate</code>) reports every call, and its name is written onto the request\'s activity row. Rows are still one per HTTP request, so an agent batching several tool calls in one POST appears as one row listing them. Making it a row per call means writing from the gate itself and deciding whether to keep the request row as well.',
+              ],
+              [
+                "Extra approval on high-value fields (e.g. budget)",
+                "① + ⑤ combined",
+                "Describe the rule in <code>xtend_campaign_update</code>'s description, then gate an <code>elicitInput</code> call on whether <code>formFields.campaignbudget</code> is present.",
+              ],
+            ],
+          )}
             `,
-            `
+          `
             <div class="flow">
               <div class="flow-step"><span class="flow-n">1</span><strong>Smallest change</strong><p>Add a sentence to one tool's note — e.g. "double-check the name before deleting." Affects only that action.</p></div>
               <div class="flow-step"><span class="flow-n">2</span><strong>Small change</strong><p>Add a rule to the general rulebook — e.g. "always confirm before deleting anything." Applies everywhere.</p></div>
@@ -969,32 +978,32 @@ async ({ taskId }, extra) => {
 
             <h3 class="pg-h3">Other future requests, and roughly where they'd land</h3>
             ${table(
-              ["Request", "Roughly where it would be made"],
+            ["Request", "Roughly where it would be made"],
+            [
               [
-                [
-                  "Limit how many things can be deleted at once",
-                  "Inside the specific delete action itself — a counter check, similar to how one existing tool already caps a bulk operation.",
-                ],
-                [
-                  "Add a brand-new capability",
-                  "A new tool is written, wired into the same toolkit our existing tools already belong to, then given its own plain-language note the same way the others have.",
-                ],
-                [
-                  "Hide certain Wrike tools from the assistant",
-                  "The place where Wrike's toolkit is borrowed and merged in — a short filter can leave specific ones out.",
-                ],
-                [
-                  "Keep a record of every individual action taken",
-                  "Currently, one record is kept per connection, not per individual action — a more detailed log would need a small addition inside each action.",
-                ],
-                [
-                  "Require extra approval for sensitive changes (e.g. budget)",
-                  "Combine options 1 and 5 — a note explaining the rule, plus a real pause-and-confirm step triggered only when a budget field is involved.",
-                ],
+                "Limit how many things can be deleted at once",
+                "Inside the specific delete action itself — a counter check, similar to how one existing tool already caps a bulk operation.",
               ],
-            )}
+              [
+                "Add a brand-new capability",
+                "A new tool is written, wired into the same toolkit our existing tools already belong to, then given its own plain-language note the same way the others have.",
+              ],
+              [
+                "Hide certain Wrike tools from the assistant",
+                "The place where Wrike's toolkit is borrowed and merged in — a short filter can leave specific ones out.",
+              ],
+              [
+                "Keep a record of every individual action taken",
+                "Currently, one record is kept per connection, not per individual action — a more detailed log would need a small addition inside each action.",
+              ],
+              [
+                "Require extra approval for sensitive changes (e.g. budget)",
+                "Combine options 1 and 5 — a note explaining the rule, plus a real pause-and-confirm step triggered only when a budget field is involved.",
+              ],
+            ],
+          )}
             `,
-          )}`,
+        )}`,
       },
     ];
 
@@ -1021,10 +1030,10 @@ async ({ taskId }, extra) => {
           <h2 class="pg-h2">Base URL</h2>
           ${codeBlock("text", apiUrl)}
           ${callout(
-            "info",
-            "Versioned prefix",
-            "All REST endpoints live under <code>/api/v1</code>. Master-data endpoints use <code>/wrikexpi/v1.0</code> with an OData-style envelope.",
-          )}
+          "info",
+          "Versioned prefix",
+          "All REST endpoints live under <code>/api/v1</code>. Master-data endpoints use <code>/wrikexpi/v1.0</code> with an OData-style envelope.",
+        )}
 
           <h2 class="pg-h2">Authentication</h2>
           <p class="pg-p">Send an <code>Authorization: Bearer &lt;access_token&gt;</code> header on every request. See <a class="lnk" href="#/api/auth">Authentication</a>.</p>
@@ -1033,23 +1042,23 @@ async ({ taskId }, extra) => {
           <h2 class="pg-h2">Quick start</h2>
           <p class="pg-p">List the first page of campaigns:</p>
           ${codeBlock(
-            "bash",
-            `curl -X GET "${apiUrl}/wrikexpi/campaign?pageSize=10" \\
+          "bash",
+          `curl -X GET "${apiUrl}/wrikexpi/campaign?pageSize=10" \\
   -H "Authorization: Bearer <access_token>"`,
-          )}
+        )}
           <p class="pg-p">Create a campaign:</p>
           ${codeBlock(
-            "bash",
-            `curl -X POST "${apiUrl}/wrikexpi/campaign" \\
+          "bash",
+          `curl -X POST "${apiUrl}/wrikexpi/campaign" \\
   -H "Authorization: Bearer <access_token>" \\
   -H "Content-Type: application/json" \\
   -d '{ "formFields": { "campaignname": "Q3 Launch" } }'`,
-          )}
+        )}
           ${callout(
-            "tip",
-            "Explore the docs",
-            "Jump to <a class='lnk' href='#/api/campaigns'>Campaigns</a>, <a class='lnk' href='#/api/filtering'>Filtering</a>, or <a class='lnk' href='#/api/pagination'>Pagination</a>.",
-          )}`,
+          "tip",
+          "Explore the docs",
+          "Jump to <a class='lnk' href='#/api/campaigns'>Campaigns</a>, <a class='lnk' href='#/api/filtering'>Filtering</a>, or <a class='lnk' href='#/api/pagination'>Pagination</a>.",
+        )}`,
       },
       {
         id: "api/auth",
@@ -1065,15 +1074,15 @@ async ({ taskId }, extra) => {
 
           <h2 class="pg-h2">Authorization header</h2>
           ${codeBlock(
-            "bash",
-            `curl -X GET "${apiUrl}/wrikexpi/campaign" \\
+          "bash",
+          `curl -X GET "${apiUrl}/wrikexpi/campaign" \\
   -H "Authorization: Bearer <access_token>"`,
-          )}
+        )}
           ${callout(
-            "warn",
-            "Missing or invalid token",
-            "Returns <code>401 Unauthorized</code> with an <code>WWW-Authenticate: Bearer</code> challenge.",
-          )}
+          "warn",
+          "Missing or invalid token",
+          "Returns <code>401 Unauthorized</code> with an <code>WWW-Authenticate: Bearer</code> challenge.",
+        )}
 
           <h2 class="pg-h2">How a token is issued</h2>
           <p class="pg-p">Every token is minted by completing a Wrike sign-in. Two things can start one, and both end in the same place: a single-use authorization code that this service exchanges for a token.</p>
@@ -1088,85 +1097,85 @@ async ({ taskId }, extra) => {
           ${codeBlock("text", `${appUrl}/?environmentId=<environment_id>&purpose=login`)}
           <p class="pg-p">Rather than assemble that by hand, ask for it. <code>GET /get-redirect-url</code> takes the same parameters and answers with the address to send the browser to:</p>
           ${codeBlock(
-            "bash",
-            `curl -X GET "${appUrl}/get-redirect-url?environmentId=<environment_id>&purpose=login"`,
-          )}
+          "bash",
+          `curl -X GET "${appUrl}/get-redirect-url?environmentId=<environment_id>&purpose=login"`,
+        )}
           ${codeBlock(
-            "json",
-            `{
+          "json",
+          `{
   "success": true,
   "redirectUrl": "https://login.wrike.com/oauth2/authorize/v4?client_id=...&state=..."
 }`,
-          )}
+        )}
 
           <h2 class="pg-h2">Query parameters</h2>
           <p class="pg-p">What the login page at <code>/</code> accepts. Every one of them is optional: with none, the page shows an environment picker and a sign-in button.</p>
           ${table(
-            ["Parameter", "What it does"],
+          ["Parameter", "What it does"],
+          [
             [
-              [
-                "<code>environmentId</code>",
-                "The environment to sign in for, by its <b>id</b>. Wins over <code>environment</code> when both are given, and with neither, the most recently added environment is used.",
-              ],
-              [
-                "<code>environment</code>",
-                "The environment by <b>name</b>, for a link written by hand. Prefer the id: a name can be edited in the console and an id cannot.",
-              ],
-              [
-                "<code>environment_id</code>",
-                "Accepted alias for <code>environmentId</code>. The OAuth discovery metadata publishes this spelling, so both are read.",
-              ],
-              [
-                "<code>redirectUri</code>",
-                "Where to send the browser once the sign-in finishes, instead of showing the token screen. The callback appends <code>code</code> and <code>environmentId</code> to it. It must be on the environment&#39;s Redirect URLs list (managed in the admin console, or the portal with the Redirect URLs permission); anything else is refused with a 400, as is every address for an environment with no entries.",
-              ],
-              [
-                "<code>accountId</code>",
-                "The Wrike account to authorize against. Defaults to the account already recorded for the environment, which is right unless one environment spans several accounts.",
-              ],
-              [
-                "<code>purpose</code>",
-                "Which sign-in this is. <code>login</code>, the default, mints an ordinary token. <code>calendar_sync</code> mints one for a calendar integration: no expiry, and only the Calendar Sync module granted to begin with. Anything else, including a value nobody recognises, is treated as <code>login</code> rather than guessed at.",
-              ],
-              [
-                "<code>returnTo</code>",
-                "Where to hand the person back to when it finishes, named rather than given as a URL. Only <code>calendar-docs</code> exists today, and it is honoured only on a <code>calendar_sync</code> sign-in.",
-              ],
-              [
-                "<code>autoRedirect</code>",
-                "<code>true</code> or <code>1</code> sends the browser straight on to Wrike, so the login page never renders at all.",
-              ],
-              [
-                "<code>calendarSync</code>",
-                "<code>true</code> or <code>1</code> starts the Calendar Sync sign-in outright: <code>autoRedirect</code> and <code>purpose=calendar_sync</code> in one parameter, for a link handed to somebody who should not have to choose between two buttons.",
-              ],
+              "<code>environmentId</code>",
+              "The environment to sign in for, by its <b>id</b>. Wins over <code>environment</code> when both are given, and with neither, the most recently added environment is used.",
             ],
-          )}
+            [
+              "<code>environment</code>",
+              "The environment by <b>name</b>, for a link written by hand. Prefer the id: a name can be edited in the console and an id cannot.",
+            ],
+            [
+              "<code>environment_id</code>",
+              "Accepted alias for <code>environmentId</code>. The OAuth discovery metadata publishes this spelling, so both are read.",
+            ],
+            [
+              "<code>redirectUri</code>",
+              "Where to send the browser once the sign-in finishes, instead of showing the token screen. The callback appends <code>code</code> and <code>environmentId</code> to it. It must be on the environment&#39;s Redirect URLs list (managed in the admin console, or the portal with the Redirect URLs permission); anything else is refused with a 400, as is every address for an environment with no entries.",
+            ],
+            [
+              "<code>accountId</code>",
+              "The Wrike account to authorize against. Defaults to the account already recorded for the environment, which is right unless one environment spans several accounts.",
+            ],
+            [
+              "<code>purpose</code>",
+              "Which sign-in this is. <code>login</code>, the default, mints an ordinary token. <code>calendar_sync</code> mints one for a calendar integration: no expiry, and only the Calendar Sync module granted to begin with. Anything else, including a value nobody recognises, is treated as <code>login</code> rather than guessed at.",
+            ],
+            [
+              "<code>returnTo</code>",
+              "Where to hand the person back to when it finishes, named rather than given as a URL. Only <code>calendar-docs</code> exists today, and it is honoured only on a <code>calendar_sync</code> sign-in.",
+            ],
+            [
+              "<code>autoRedirect</code>",
+              "<code>true</code> or <code>1</code> sends the browser straight on to Wrike, so the login page never renders at all.",
+            ],
+            [
+              "<code>calendarSync</code>",
+              "<code>true</code> or <code>1</code> starts the Calendar Sync sign-in outright: <code>autoRedirect</code> and <code>purpose=calendar_sync</code> in one parameter, for a link handed to somebody who should not have to choose between two buttons.",
+            ],
+          ],
+        )}
 
           <h2 class="pg-h2">What the server signs, and why</h2>
           <p class="pg-p">Three of those parameters decide what actually gets minted, and the browser is not allowed to have the last word on them. The server signs them into the <code>state</code> value it hands to Wrike, and the callback reads them back out of that signed value rather than trusting the query string:</p>
           ${table(
-            ["Decided by the signed state", "What it settles"],
+          ["Decided by the signed state", "What it settles"],
+          [
             [
-              [
-                "<code>environmentId</code>",
-                "Which environment the token belongs to, and therefore which Wrike workspace it can reach.",
-              ],
-              [
-                "<code>purpose</code>",
-                "Whether the token expires, and which modules it starts with.",
-              ],
-              [
-                "<code>returnTo</code>",
-                "Where the person is handed back to afterwards.",
-              ],
+              "<code>environmentId</code>",
+              "Which environment the token belongs to, and therefore which Wrike workspace it can reach.",
             ],
-          )}
+            [
+              "<code>purpose</code>",
+              "Whether the token expires, and which modules it starts with.",
+            ],
+            [
+              "<code>returnTo</code>",
+              "Where the person is handed back to afterwards.",
+            ],
+          ],
+        )}
           ${callout(
-            "tip",
-            "Editing the address bar changes nothing",
-            "Change any of these on the way back from Wrike and the state no longer verifies, so the sign-in fails instead of minting something else. That is what stops a link asking for an ordinary token from being turned into a calendar connection, or the reverse.",
-          )}
+          "tip",
+          "Editing the address bar changes nothing",
+          "Change any of these on the way back from Wrike and the state no longer verifies, so the sign-in fails instead of minting something else. That is what stops a link asking for an ordinary token from being turned into a calendar connection, or the reverse.",
+        )}
           <p class="pg-p">This value travels back to us as the <code>state</code> parameter on <code>GET /wrikexpi/token/callback</code>, which is the only endpoint that reads it. It is not a parameter you send.</p>
           <p class="pg-p">There is one exception, and it is deliberate. <code>purpose</code> on <code>/exchange</code> is read straight from the query, because that call is already holding a code this service issued for a sign-in that finished. Anyone able to reach that point can ask for a Calendar Sync token through the login page anyway, so signing it here would add no protection. <code>calendarSync</code> is the stricter one of the two, and it is stricter on purpose: it is the parameter a link gets handed around with.</p>
 
@@ -1175,31 +1184,31 @@ async ({ taskId }, extra) => {
 
           <h3 class="pg-h3">Query parameters</h3>
           ${table(
-            ["Parameter", "What it does"],
+          ["Parameter", "What it does"],
+          [
             [
-              [
-                "<code>code</code>",
-                "The authorization code Wrike returned. Required, and spendable once.",
-              ],
-              [
-                "<code>environmentId</code>",
-                "The environment to mint the token for. Required here: the callback reads this out of the signed state instead, but a direct call has to say it.",
-              ],
-              [
-                "<code>purpose</code>",
-                "<code>login</code> or <code>calendar_sync</code>, the same choice the login page offers. See the page's parameters above; a call that leaves it out gets an ordinary token.",
-              ],
+              "<code>code</code>",
+              "The authorization code Wrike returned. Required, and spendable once.",
             ],
-          )}
+            [
+              "<code>environmentId</code>",
+              "The environment to mint the token for. Required here: the callback reads this out of the signed state instead, but a direct call has to say it.",
+            ],
+            [
+              "<code>purpose</code>",
+              "<code>login</code> or <code>calendar_sync</code>, the same choice the login page offers. See the page's parameters above; a call that leaves it out gets an ordinary token.",
+            ],
+          ],
+        )}
           ${codeBlock(
-            "bash",
-            `curl -X GET "${apiUrl}/wrikexpi/token/exchange?code=<authorization_code>&environmentId=<environment_id>" \\
+          "bash",
+          `curl -X GET "${apiUrl}/wrikexpi/token/exchange?code=<authorization_code>&environmentId=<environment_id>" \\
   -H "Accept: application/json"`,
-          )}
+        )}
           <p class="pg-p">It answers with the token, and with the credentials that go with it:</p>
           ${codeBlock(
-            "json",
-            `{
+          "json",
+          `{
   "success": true,
   "data": {
     "token": "<access_token>",
@@ -1210,17 +1219,17 @@ async ({ taskId }, extra) => {
     }
   }
 }`,
-          )}
+        )}
           ${callout(
-            "info",
-            "The token is the access token",
-            "Send the <code>token</code> value as <code>Authorization: Bearer &lt;token&gt;</code> on every call afterwards. Nothing else from the sign-in is needed again.",
-          )}
+          "info",
+          "The token is the access token",
+          "Send the <code>token</code> value as <code>Authorization: Bearer &lt;token&gt;</code> on every call afterwards. Nothing else from the sign-in is needed again.",
+        )}
           ${callout(
-            "warn",
-            "The code is single use",
-            "Wrike's code can be spent once, so exchanging it twice fails. And a token cannot be looked up afterwards: what is stored is the Wrike credential this service renews, never the token it handed out. A token that is lost is replaced by signing in again, not recovered.",
-          )}
+          "warn",
+          "The code is single use",
+          "Wrike's code can be spent once, so exchanging it twice fails. And a token cannot be looked up afterwards: what is stored is the Wrike credential this service renews, never the token it handed out. A token that is lost is replaced by signing in again, not recovered.",
+        )}
           <p class="pg-p">A failed exchange answers <code>400</code> with <code>success: false</code>, a <code>message</code> written to be read, and a <code>reference</code> to quote when reporting it. See <a class="lnk" href="#/api/errors">Errors</a>.</p>
 
           <h2 class="pg-h2">Token endpoints</h2>
@@ -1254,65 +1263,65 @@ async ({ taskId }, extra) => {
           <h2 class="pg-h2">How it works</h2>
           <p class="pg-p">Every token carries a permission matrix: one row per module, one column per action. A request is allowed when the cell matching its module and action is granted. The module comes from the path; the action comes from the HTTP method.</p>
           ${table(
-            ["Method", "Action"],
-            [
-              ["<code>GET</code> / <code>HEAD</code>", "<code>read</code>"],
-              ["<code>POST</code>", "<code>create</code>"],
-              ["<code>PUT</code> / <code>PATCH</code>", "<code>update</code>"],
-              ["<code>DELETE</code>", "<code>delete</code>"],
-            ],
-          )}
+          ["Method", "Action"],
+          [
+            ["<code>GET</code> / <code>HEAD</code>", "<code>read</code>"],
+            ["<code>POST</code>", "<code>create</code>"],
+            ["<code>PUT</code> / <code>PATCH</code>", "<code>update</code>"],
+            ["<code>DELETE</code>", "<code>delete</code>"],
+          ],
+        )}
           ${table(
-            ["Module", "Where it applies", "Actions"],
+          ["Module", "Where it applies", "Actions"],
+          [
             [
-              [
-                "<code>campaign</code>",
-                "<code>/wrikexpi/campaign</code>",
-                "read, create, update, delete",
-              ],
-              [
-                "<code>channel</code>",
-                "<code>/wrikexpi/channel</code>",
-                "read, update, delete",
-              ],
-              [
-                "<code>task</code>",
-                "<code>/wrikexpi/task</code>",
-                "read, update, delete",
-              ],
-              [
-                "<code>master</code>",
-                "<code>/wrikexpi/v1.0</code>",
-                "read, create, update, delete",
-              ],
-              [
-                "<code>amoeba</code>",
-                "<code>/wrikexpi/amoeba</code>",
-                "read, create, update, delete",
-              ],
-              [
-                "<code>mcp_proxy</code>",
-                "MCP only: the <code>wrike_*</code> tools, and any MCP tool no module owns",
-                "read, create, update, delete",
-              ],
+              "<code>campaign</code>",
+              "<code>/wrikexpi/campaign</code>",
+              "read, create, update, delete",
             ],
-          )}
+            [
+              "<code>channel</code>",
+              "<code>/wrikexpi/channel</code>",
+              "read, update, delete",
+            ],
+            [
+              "<code>task</code>",
+              "<code>/wrikexpi/task</code>",
+              "read, update, delete",
+            ],
+            [
+              "<code>master</code>",
+              "<code>/wrikexpi/v1.0</code>",
+              "read, create, update, delete",
+            ],
+            [
+              "<code>amoeba</code>",
+              "<code>/wrikexpi/amoeba</code>",
+              "read, create, update, delete",
+            ],
+            [
+              "<code>mcp_proxy</code>",
+              "MCP only: the <code>wrike_*</code> tools, and any MCP tool no module owns",
+              "read, create, update, delete",
+            ],
+          ],
+        )}
           ${callout(
-            "tip",
-            "A write always includes read",
-            "Granting create, update or delete implies read, and the console sets it for you: a caller that cannot see a module has no business changing it.",
-          )}
+          "tip",
+          "A write always includes read",
+          "Granting create, update or delete implies read, and the console sets it for you: a caller that cannot see a module has no business changing it.",
+        )}
           ${callout(
-            "tip",
-            "Nested listings follow what they return",
-            "<code>GET /wrikexpi/campaign/{id}/channel</code> returns channels, so it needs <code>channel</code> read, not <code>campaign</code> read. Switching a module off therefore closes every route that serves it.",
-          )}
+          "tip",
+          "Nested listings follow what they return",
+          "<code>GET /wrikexpi/campaign/{id}/channel</code> returns channels, so it needs <code>channel</code> read, not <code>campaign</code> read. Switching a module off therefore closes every route that serves it.",
+        )}
 
           <h2 class="pg-h2">Denied requests</h2>
           <p class="pg-p">A call outside the matrix stops before it reaches Wrike and returns <code>403</code>:</p>
           ${codeBlock(
-            "json",
-            `{
+          "json",
+          `{
   "success": false,
   "message": "You are not authorized to access this resource.",
   "error": {
@@ -1321,7 +1330,7 @@ async ({ taskId }, extra) => {
     "action": "update"
   }
 }`,
-          )}
+        )}
           <p class="pg-p">The same matrix governs MCP tool calls made with that token, so restricting a module cannot be sidestepped by calling over MCP instead.</p>
 
           <h2 class="pg-h2">The default, and what changes</h2>
@@ -1346,70 +1355,70 @@ async ({ taskId }, extra) => {
 
           <h2 class="pg-h2">Operators</h2>
           ${table(
-            ["OData", "Meaning", "Example"],
+          ["OData", "Meaning", "Example"],
+          [
             [
-              [
-                "<code>eq</code>",
-                "Equal to",
-                "<code>campaignname eq 'Q3'</code>",
-              ],
-              [
-                "<code>ne</code>",
-                "Not equal to",
-                "<code>campaignname ne 'Test'</code>",
-              ],
-              [
-                "<code>lt</code> / <code>le</code>",
-                "Less than / or equal",
-                "<code>campaignbudget lt 1000</code>",
-              ],
-              [
-                "<code>gt</code> / <code>ge</code>",
-                "Greater than / or equal",
-                "<code>campaignbudget ge 500</code>",
-              ],
-              [
-                "<code>has</code>",
-                "Contains",
-                "<code>campaignname has 'Fidelity'</code>",
-              ],
-              [
-                "<code>startswith(...)</code>",
-                "Starts with",
-                "<code>startswith(campaignname, 'In')</code>",
-              ],
-              [
-                "<code>endswith(...)</code>",
-                "Ends with",
-                "<code>endswith(campaignname, 'ry')</code>",
-              ],
+              "<code>eq</code>",
+              "Equal to",
+              "<code>campaignname eq 'Q3'</code>",
             ],
-          )}
+            [
+              "<code>ne</code>",
+              "Not equal to",
+              "<code>campaignname ne 'Test'</code>",
+            ],
+            [
+              "<code>lt</code> / <code>le</code>",
+              "Less than / or equal",
+              "<code>campaignbudget lt 1000</code>",
+            ],
+            [
+              "<code>gt</code> / <code>ge</code>",
+              "Greater than / or equal",
+              "<code>campaignbudget ge 500</code>",
+            ],
+            [
+              "<code>has</code>",
+              "Contains",
+              "<code>campaignname has 'Fidelity'</code>",
+            ],
+            [
+              "<code>startswith(...)</code>",
+              "Starts with",
+              "<code>startswith(campaignname, 'In')</code>",
+            ],
+            [
+              "<code>endswith(...)</code>",
+              "Ends with",
+              "<code>endswith(campaignname, 'ry')</code>",
+            ],
+          ],
+        )}
           ${callout(
-            "info",
-            "Field names are short codes",
-            "Use the DataHub short codes, e.g. <code>campaignname</code>, <code>agency</code>, <code>campaignbudget</code>.",
-          )}
+          "info",
+          "Field names are short codes",
+          "Use the DataHub short codes, e.g. <code>campaignname</code>, <code>agency</code>, <code>campaignbudget</code>.",
+        )}
 
           <h2 class="pg-h2">Combining conditions</h2>
           ${codeBlock(
-            "text",
-            `(agency eq 'EssenceMediacom' and campaignname eq 'Lacer - Pilexil - AO Diciembre')`,
-          )}
+          "text",
+          `(agency eq 'EssenceMediacom' and campaignname eq 'Lacer - Pilexil - AO Diciembre')`,
+        )}
           ${callout(
-            "warn",
-            "OR is not supported",
-            "Combining conditions with <code>or</code> returns <code>400</code>.",
-          )}
+          "warn",
+          "OR is not supported",
+          "Combining conditions with <code>or</code> returns <code>400</code>.",
+        )}
 
           <h2 class="pg-h2">Example request</h2>
           ${codeBlock(
-            "bash",
-            `curl -X GET "${apiUrl}/wrikexpi/campaign" \\
+          "bash",
+          `curl -X GET "${apiUrl}/wrikexpi/campaign" \\
   -H "Authorization: Bearer <access_token>" \\
   --data-urlencode "filter=(agency eq 'EssenceMediacom' and startswith(campaignname, 'Industry'))" \\
   --get`,
-          )}`,
+        )}`,
       },
       {
         id: "api/pagination",
@@ -1425,38 +1434,38 @@ async ({ taskId }, extra) => {
 
           <h2 class="pg-h2">Parameters</h2>
           ${table(
-            ["Parameter", "Type", "Description"],
+          ["Parameter", "Type", "Description"],
+          [
             [
-              [
-                "<code>pageSize</code>",
-                "number",
-                "Number of records per page.",
-              ],
-              [
-                "<code>nextPageToken</code>",
-                "string",
-                "Opaque cursor for the next page, returned in the previous response.",
-              ],
+              "<code>pageSize</code>",
+              "number",
+              "Number of records per page.",
             ],
-          )}
+            [
+              "<code>nextPageToken</code>",
+              "string",
+              "Opaque cursor for the next page, returned in the previous response.",
+            ],
+          ],
+        )}
 
           <h2 class="pg-h2">Iterating pages</h2>
           ${codeBlock(
-            "bash",
-            `curl -X GET "${apiUrl}/wrikexpi/campaign?pageSize=10" \\
+          "bash",
+          `curl -X GET "${apiUrl}/wrikexpi/campaign?pageSize=10" \\
   -H "Authorization: Bearer <access_token>"`,
-          )}
+        )}
           <p class="pg-p">Then follow the cursor:</p>
           ${codeBlock(
-            "bash",
-            `curl -X GET "${apiUrl}/wrikexpi/campaign?pageSize=10&nextPageToken=<token>" \\
+          "bash",
+          `curl -X GET "${apiUrl}/wrikexpi/campaign?pageSize=10&nextPageToken=<token>" \\
   -H "Authorization: Bearer <access_token>"`,
-          )}
+        )}
           ${callout(
-            "tip",
-            "Stop when the token is empty",
-            "An absent or empty <code>nextPageToken</code> means you've reached the last page.",
-          )}`,
+          "tip",
+          "Stop when the token is empty",
+          "An absent or empty <code>nextPageToken</code> means you've reached the last page.",
+        )}`,
       },
       {
         id: "api/campaigns",
@@ -1481,13 +1490,13 @@ async ({ taskId }, extra) => {
 
           <h2 class="pg-h2">List campaigns</h2>
           ${codeBlock(
-            "bash",
-            `curl -X GET "${apiUrl}/wrikexpi/campaign?pageSize=5" \\
+          "bash",
+          `curl -X GET "${apiUrl}/wrikexpi/campaign?pageSize=5" \\
   -H "Authorization: Bearer <access_token>"`,
-          )}
+        )}
           ${codeBlock(
-            "json",
-            `{
+          "json",
+          `{
   "success": true,
   "type": "Campaign",
   "nextPageToken": "eyJwYWdlIjoyfQ",
@@ -1499,12 +1508,12 @@ async ({ taskId }, extra) => {
     }
   ]
 }`,
-          )}
+        )}
 
           <h2 class="pg-h2">Create a campaign</h2>
           ${codeBlock(
-            "bash",
-            `curl -X POST "${apiUrl}/wrikexpi/campaign" \\
+          "bash",
+          `curl -X POST "${apiUrl}/wrikexpi/campaign" \\
   -H "Authorization: Bearer <access_token>" \\
   -H "Content-Type: application/json" \\
   -d '{
@@ -1513,23 +1522,23 @@ async ({ taskId }, extra) => {
       "agency": "EssenceMediacom"
     }
   }'`,
-          )}
+        )}
 
           <h2 class="pg-h2">Update a campaign</h2>
           ${codeBlock(
-            "bash",
-            `curl -X PUT "${apiUrl}/wrikexpi/campaign/<campaignId>" \\
+          "bash",
+          `curl -X PUT "${apiUrl}/wrikexpi/campaign/<campaignId>" \\
   -H "Authorization: Bearer <access_token>" \\
   -H "Content-Type: application/json" \\
   -d '{ "formFields": { "campaignbudget": "1500000" } }'`,
-          )}
+        )}
 
           <h2 class="pg-h2">Delete a campaign</h2>
           ${codeBlock(
-            "bash",
-            `curl -X DELETE "${apiUrl}/wrikexpi/campaign/<campaignId>" \\
+          "bash",
+          `curl -X DELETE "${apiUrl}/wrikexpi/campaign/<campaignId>" \\
   -H "Authorization: Bearer <access_token>"`,
-          )}`,
+        )}`,
       },
       {
         id: "api/channels",
@@ -1550,19 +1559,19 @@ async ({ taskId }, extra) => {
 
           <h2 class="pg-h2">List channels in a campaign</h2>
           ${codeBlock(
-            "bash",
-            `curl -X GET "${apiUrl}/wrikexpi/campaign/<campaignId>/channel?pageSize=10" \\
+          "bash",
+          `curl -X GET "${apiUrl}/wrikexpi/campaign/<campaignId>/channel?pageSize=10" \\
   -H "Authorization: Bearer <access_token>"`,
-          )}
+        )}
 
           <h2 class="pg-h2">Update a channel</h2>
           ${codeBlock(
-            "bash",
-            `curl -X PUT "${apiUrl}/wrikexpi/channel/<channelId>" \\
+          "bash",
+          `curl -X PUT "${apiUrl}/wrikexpi/channel/<channelId>" \\
   -H "Authorization: Bearer <access_token>" \\
   -H "Content-Type: application/json" \\
   -d '{ "formFields": { "channelname": "TV Spot" } }'`,
-          )}`,
+        )}`,
       },
       {
         id: "api/tasks",
@@ -1585,19 +1594,19 @@ async ({ taskId }, extra) => {
 
           <h2 class="pg-h2">List campaign tasks</h2>
           ${codeBlock(
-            "bash",
-            `curl -X GET "${apiUrl}/wrikexpi/campaign/<campaignId>/task?pageSize=10" \\
+          "bash",
+          `curl -X GET "${apiUrl}/wrikexpi/campaign/<campaignId>/task?pageSize=10" \\
   -H "Authorization: Bearer <access_token>"`,
-          )}
+        )}
 
           <h2 class="pg-h2">Update a task</h2>
           ${codeBlock(
-            "bash",
-            `curl -X PUT "${apiUrl}/wrikexpi/task/<taskId>" \\
+          "bash",
+          `curl -X PUT "${apiUrl}/wrikexpi/task/<taskId>" \\
   -H "Authorization: Bearer <access_token>" \\
   -H "Content-Type: application/json" \\
   -d '{ "formFields": { "taskstatus": "In Progress" } }'`,
-          )}`,
+        )}`,
       },
       {
         id: "api/master",
@@ -1621,24 +1630,24 @@ async ({ taskId }, extra) => {
           <h2 class="pg-h2">OData envelope</h2>
           <p class="pg-p">List responses use an OData envelope with <code>@odata.context</code>, a <code>value</code> array and <code>nextPageToken</code>.</p>
           ${codeBlock(
-            "json",
-            `{
+          "json",
+          `{
   "@odata.context": "${apiUrl}/wrikexpi/v1.0/record/agencies",
   "nextPageToken": "eyJwYWdlIjoyfQ",
   "value": [
     { "id": "IEXB001", "agencyname": "EssenceMediacom" }
   ]
 }`,
-          )}
+        )}
 
           <h2 class="pg-h2">Create a record</h2>
           ${codeBlock(
-            "bash",
-            `curl -X POST "${apiUrl}/wrikexpi/v1.0/record/agencies" \\
+          "bash",
+          `curl -X POST "${apiUrl}/wrikexpi/v1.0/record/agencies" \\
   -H "Authorization: Bearer <access_token>" \\
   -H "Content-Type: application/json" \\
   -d '{ "agencyname": "New Agency" }'`,
-          )}`,
+        )}`,
       },
       {
         id: "api/amoeba",
@@ -1659,27 +1668,27 @@ async ({ taskId }, extra) => {
 
           <h2 class="pg-h2">What is passed on</h2>
           ${table(
-            ["Part", "Behaviour"],
+          ["Part", "Behaviour"],
+          [
+            ["Method", "Any HTTP method, sent to the destination unchanged."],
             [
-              ["Method", "Any HTTP method, sent to the destination unchanged."],
-              [
-                "Path and query",
-                "Everything after the module (or service) slug is appended to the configured destination URL. If both have a query string they are merged.",
-              ],
-              [
-                "Body",
-                "JSON is forwarded as JSON. <code>multipart/form-data</code> and <code>application/x-www-form-urlencoded</code> are forwarded byte for byte, including the boundary.",
-              ],
-              [
-                "Headers",
-                "Your headers are forwarded, including <code>Content-Type</code> and <code>Accept</code> (which default to <code>application/json</code> if you omit them). Connection-level headers and headers that identify you or your network (<code>Cookie</code>, <code>Origin</code>, <code>Referer</code>, <code>X-Forwarded-*</code>, <code>X-Real-IP</code>) are not forwarded.",
-              ],
-              [
-                "Response",
-                "The destination's JSON response. A non-JSON response is not supported.",
-              ],
+              "Path and query",
+              "Everything after the module (or service) slug is appended to the configured destination URL. If both have a query string they are merged.",
             ],
-          )}
+            [
+              "Body",
+              "JSON is forwarded as JSON. <code>multipart/form-data</code> and <code>application/x-www-form-urlencoded</code> are forwarded byte for byte, including the boundary.",
+            ],
+            [
+              "Headers",
+              "Your headers are forwarded, including <code>Content-Type</code> and <code>Accept</code> (which default to <code>application/json</code> if you omit them). Connection-level headers and headers that identify you or your network (<code>Cookie</code>, <code>Origin</code>, <code>Referer</code>, <code>X-Forwarded-*</code>, <code>X-Real-IP</code>) are not forwarded.",
+            ],
+            [
+              "Response",
+              "The destination's JSON response. A non-JSON response is not supported.",
+            ],
+          ],
+        )}
 
           <h2 class="pg-h2">Authorization</h2>
           <p class="pg-p">Your <code>Authorization</code> header authenticates you to this service and is <b>never</b> sent to the destination. The destination receives an <code>Authorization</code> header chosen in this order:</p>
@@ -1690,20 +1699,20 @@ async ({ taskId }, extra) => {
           </ul>
           <p class="pg-p">The service does not check an <code>X-Wrike-Token</code> value itself. Wrike validates it when the destination receives it, so an invalid or expired token comes back as the destination's own error. A module or service set to send no authentication token never receives one.</p>
           ${callout(
-            "warn",
-            "Treat X-Wrike-Token like a password",
-            "It is a live Wrike credential. Send it over HTTPS only, and don't put it in URLs or client-side code.",
-          )}
+          "warn",
+          "Treat X-Wrike-Token like a password",
+          "It is a live Wrike credential. Send it over HTTPS only, and don't put it in URLs or client-side code.",
+        )}
 
           <h2 class="pg-h2">Example</h2>
           ${codeBlock(
-            "bash",
-            `curl -X POST "${apiUrl}/wrikexpi/amoeba/<moduleSlug>/<serviceSlug>/orders" \\
+          "bash",
+          `curl -X POST "${apiUrl}/wrikexpi/amoeba/<moduleSlug>/<serviceSlug>/orders" \\
   -H "Authorization: Bearer <access_token>" \\
   -H "X-Wrike-Token: <wrike_token>" \\
   -H "Content-Type: application/json" \\
   -d '{ "name": "Example" }'`,
-          )}
+        )}
 
           <h2 class="pg-h2">Good to know</h2>
           <ul class="bullets">
@@ -1726,42 +1735,42 @@ async ({ taskId }, extra) => {
 
           <h2 class="pg-h2">Error response shape</h2>
           ${codeBlock(
-            "json",
-            `{
+          "json",
+          `{
   "success": false,
   "message": "The selected filters are invalid. Please review your filter values and try again.",
   "details": null,
   "reference": "XPI-API-8ZTJ2QWF"
 }`,
-          )}
+        )}
           <p class="pg-p">Every response with a status of <code>400</code> or above carries a <code>reference</code>: a short id for that one call. It starts with <code>XPI-API-</code>, so a reference read out over the phone says which surface it came from, and it ends in eight characters drawn from an alphabet with no letters or digits that look like each other. That way it survives being read aloud or copied from a screenshot.</p>
           <p class="pg-p">The same id is on the call's row in the activity log, so quoting it is the fastest way for somebody to find what happened. Quote it (or log it) when you report a problem rather than describing the request.</p>
 
           <h2 class="pg-h2">Common status codes</h2>
           ${table(
-            ["Code", "Meaning"],
+          ["Code", "Meaning"],
+          [
+            ["<code>200</code>", "Success."],
             [
-              ["<code>200</code>", "Success."],
-              [
-                "<code>400</code>",
-                "Invalid request — bad filter, missing field, or unsupported operator.",
-              ],
-              [
-                "<code>401</code>",
-                "Missing or invalid bearer token, or a token that has been switched off.",
-              ],
-              [
-                "<code>403</code>",
-                "Not authorized to access the service, or this token is not permitted to perform that action on that module (<code>MODULE_FORBIDDEN</code> — see <b>Token permissions</b>).",
-              ],
-              ["<code>500</code>", "Unexpected server error."],
+              "<code>400</code>",
+              "Invalid request — bad filter, missing field, or unsupported operator.",
             ],
-          )}
+            [
+              "<code>401</code>",
+              "Missing or invalid bearer token, or a token that has been switched off.",
+            ],
+            [
+              "<code>403</code>",
+              "Not authorized to access the service, or this token is not permitted to perform that action on that module (<code>MODULE_FORBIDDEN</code> — see <b>Token permissions</b>).",
+            ],
+            ["<code>500</code>", "Unexpected server error."],
+          ],
+        )}
           ${callout(
-            "tip",
-            "Read the message",
-            "Always surface the <code>message</code> field to users — it's written to be actionable.",
-          )}`,
+          "tip",
+          "Read the message",
+          "Always surface the <code>message</code> field to users — it's written to be actionable.",
+        )}`,
       },
       {
         id: "api/limits",
@@ -1784,10 +1793,10 @@ async ({ taskId }, extra) => {
             <li>Reuse your access token until it expires; don't re-authenticate per request.</li>
           </ul>
           ${callout(
-            "warn",
-            "429 Too Many Requests",
-            "If you hit the rate limit, slow down and retry with exponential backoff. Check the <code>Retry-After</code> header if present.",
-          )}`,
+          "warn",
+          "429 Too Many Requests",
+          "If you hit the rate limit, slow down and retry with exponential backoff. Check the <code>Retry-After</code> header if present.",
+        )}`,
       },
     ];
 
@@ -1831,38 +1840,38 @@ async ({ taskId }, extra) => {
           <h2 class="pg-h2">How it works</h2>
           <div class="flow">
             ${[
-              [
-                "Choose an environment",
-                "Pick the environment this connection is made for. It is the only place your calendar will read from.",
-              ],
-              [
-                "Sign in with Wrike once",
-                "Authorise it as the person whose tasks it should bring across.",
-              ],
-              [
-                "Copy your connection",
-                "It appears on the setup page as soon as the sign-in finishes, ready to copy.",
-              ],
-              [
-                "Add it to your calendar",
-                "Paste the connection into your calendar app. That is the last step, and the last time you think about it.",
-              ],
-            ]
-              .map(
-                ([t, d], i) => `
+            [
+              "Choose an environment",
+              "Pick the environment this connection is made for. It is the only place your calendar will read from.",
+            ],
+            [
+              "Sign in with Wrike once",
+              "Authorise it as the person whose tasks it should bring across.",
+            ],
+            [
+              "Copy your connection",
+              "It appears on the setup page as soon as the sign-in finishes, ready to copy.",
+            ],
+            [
+              "Add it to your calendar",
+              "Paste the connection into your calendar app. That is the last step, and the last time you think about it.",
+            ],
+          ]
+            .map(
+              ([t, d], i) => `
               <div class="flow-step">
                 <span class="flow-n">${i + 1}</span>
                 <div><strong>${t}</strong><p>${d}</p></div>
               </div>`,
-              )
-              .join("")}
+            )
+            .join("")}
           </div>
 
           ${callout(
-            "info",
-            "Your calendar never sees your Wrike password",
-            "It gets a connection of its own, created by your sign-in with Wrike. An administrator can end it at any moment, and ending it stops the calendar immediately.",
-          )}
+              "info",
+              "Your calendar never sees your Wrike password",
+              "It gets a connection of its own, created by your sign-in with Wrike. An administrator can end it at any moment, and ending it stops the calendar immediately.",
+            )}
 
           <div class="cta-row">
             <a class="btn primary" href="#/calendar/setup">Set it up ${IC.bolt}</a>
@@ -1887,8 +1896,8 @@ async ({ taskId }, extra) => {
           <div class="select-wrap">
             <select id="docs-cal-env">
               ${environments
-                .map((e) => `<option value="${esc(e.key)}">${e.label}</option>`)
-                .join("")}
+            .map((e) => `<option value="${esc(e.key)}">${e.label}</option>`)
+            .join("")}
             </select>
             <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
           </div>
@@ -1919,15 +1928,15 @@ async ({ taskId }, extra) => {
           <h2 class="pg-h2">4 · Add it to your calendar</h2>
           <p class="pg-p">In your calendar app, look for <b>Subscribe</b>, <b>Add calendar from URL</b> or <b>Add account</b>, and paste that address. Google Calendar, Outlook and Apple Calendar all accept it. That is the last step, and the last time you think about it.</p>
           ${callout(
-            "tip",
-            "The address and the connection are one thing",
-            "Everything before the question mark is the address, and everything after it is your connection. Keep the whole line to yourself: anybody holding it can see what your connection can see.",
-          )}
+              "tip",
+              "The address and the connection are one thing",
+              "Everything before the question mark is the address, and everything after it is your connection. Keep the whole line to yourself: anybody holding it can see what your connection can see.",
+            )}
           ${callout(
-            "warn",
-            "If you lose it",
-            "A connection is shown once. If yours is gone, generate another one here and switch the old one off in the console. Nothing is broken by having two for a moment.",
-          )}
+              "warn",
+              "If you lose it",
+              "A connection is shown once. If yours is gone, generate another one here and switch the old one off in the console. Nothing is broken by having two for a moment.",
+            )}
 
           <div class="cta-row">
             <a class="btn primary" href="#/calendar/permissions">See what it can do</a>
@@ -1949,35 +1958,35 @@ async ({ taskId }, extra) => {
           <h2 class="pg-h2">The quickest way: the console</h2>
           <p class="pg-p">Open the <b>Tokens</b> list and find the row named <b>Calendar Sync</b>. The <b>Status</b> switch on that row shows whether the connection is on, and the <b>Activity log</b> shows the calls your calendar has made, including the ones that were turned away.</p>
           ${callout(
-            "tip",
-            "Looking changes nothing",
-            "The console only shows what already happened. It cannot disturb your Wrike workspace, and nothing needs switching off to check it.",
-          )}
+          "tip",
+          "Looking changes nothing",
+          "The console only shows what already happened. It cannot disturb your Wrike workspace, and nothing needs switching off to check it.",
+        )}
 
           <h2 class="pg-h2">If the calendar app is the one complaining</h2>
           <p class="pg-p">A calendar that cannot read its subscription usually goes quiet, or shows an error on the calendar itself. When the console says the connection is fine, the next thing worth checking is the address you were given: it should be the subscription address from <a href="#/calendar/setup">Set it up</a>, complete with your connection on the end.</p>
 
           <h2 class="pg-h2">What the message means</h2>
           ${table(
-            ["What you see", "What it means", "What to do"],
+          ["What you see", "What it means", "What to do"],
+          [
             [
-              [
-                "Everything is up to date",
-                "The connection is on, and it is allowed to do what it is doing.",
-                "Nothing.",
-              ],
-              [
-                "Not authorized, or <code>401</code>",
-                "The connection is no longer accepted. It was switched off, deleted, or replaced by a newer sign-in.",
-                'Set it up again from the <a href="/">login page</a>, then switch the old connection off so there is only one.',
-              ],
-              [
-                "Forbidden, or <code>403</code>",
-                "The connection is fine, but something it needs has been turned off: either the person behind it lost access, or one of its permissions was switched off.",
-                "Ask an administrator to look at <b>Environment Access</b> for that environment, and at <b>Token Permissions</b> on the connection's row.",
-              ],
+              "Everything is up to date",
+              "The connection is on, and it is allowed to do what it is doing.",
+              "Nothing.",
             ],
-          )}
+            [
+              "Not authorized, or <code>401</code>",
+              "The connection is no longer accepted. It was switched off, deleted, or replaced by a newer sign-in.",
+              'Set it up again from the <a href="/">login page</a>, then switch the old connection off so there is only one.',
+            ],
+            [
+              "Forbidden, or <code>403</code>",
+              "The connection is fine, but something it needs has been turned off: either the person behind it lost access, or one of its permissions was switched off.",
+              "Ask an administrator to look at <b>Environment Access</b> for that environment, and at <b>Token Permissions</b> on the connection's row.",
+            ],
+          ],
+        )}
 
           <div class="cta-row">
             <a class="btn primary" href="#/calendar/troubleshooting">Something still wrong?</a>
@@ -1999,54 +2008,54 @@ async ({ taskId }, extra) => {
 
           <h2 class="pg-h2">The four things a connection can be allowed to do</h2>
           ${table(
-            ["What the connection does", "It needs"],
+          ["What the connection does", "It needs"],
+          [
             [
-              [
-                "Brings your Wrike tasks across, and keeps their dates and details current",
-                "<b>Read</b>",
-              ],
-              ["Sends a new task back to Wrike", "<b>Create</b>"],
-              ["Changes the date or the details of a task", "<b>Update</b>"],
-              ["Removes a task", "<b>Delete</b>"],
+              "Brings your Wrike tasks across, and keeps their dates and details current",
+              "<b>Read</b>",
             ],
-          )}
+            ["Sends a new task back to Wrike", "<b>Create</b>"],
+            ["Changes the date or the details of a task", "<b>Update</b>"],
+            ["Removes a task", "<b>Delete</b>"],
+          ],
+        )}
 
           <h2 class="pg-h2">What a new connection starts with</h2>
           <p class="pg-p">Read, and nothing else. Bringing your tasks across is what the connection is for, so that is all it starts with. A tool that also sends changes back needs the verb it uses, granted on purpose, for that one connection, by an administrator in the console.</p>
           <p class="pg-p">A calendar connection can never reach anywhere else in Wrike. Campaigns, projects, master data and everything else are closed to it unless somebody deliberately opens a door.</p>
           ${callout(
-            "tip",
-            "Letting a calendar send changes back",
-            "Open the connection's row in the console, choose <b>Token Permissions</b>, and grant the one extra thing it needs. Grant the verb the tool actually uses, and nothing more.",
-          )}
+          "tip",
+          "Letting a calendar send changes back",
+          "Open the connection's row in the console, choose <b>Token Permissions</b>, and grant the one extra thing it needs. Grant the verb the tool actually uses, and nothing more.",
+        )}
 
           <h2 class="pg-h2">It can never see more than you do</h2>
           <p class="pg-p">Whatever a connection is allowed to do, it still only sees the tasks you can see. If you lose access to part of Wrike, the calendar loses it at the same moment.</p>
           ${callout(
-            "info",
-            "Two questions, both answered",
-            "Who may connect from this environment at all is decided by an administrator. What each connection may then do is decided here. A connection has to pass both.",
-          )}
+          "info",
+          "Two questions, both answered",
+          "Who may connect from this environment at all is decided by an administrator. What each connection may then do is decided here. A connection has to pass both.",
+        )}
 
           <h2 class="pg-h2">Ending a connection</h2>
           <p class="pg-p">The connection appears in the console's <b>Tokens</b> list with the name <b>Calendar Sync</b>. That row is where it ends:</p>
           ${table(
-            ["What you do", "What happens to the calendar"],
+          ["What you do", "What happens to the calendar"],
+          [
             [
-              [
-                "Switch it off",
-                "The calendar stops updating straight away. Nothing is deleted, and you can switch it back on.",
-              ],
-              [
-                "Delete it",
-                "The connection and its settings are removed for good. Setting it up again needs a fresh sign-in.",
-              ],
-              [
-                "Ask for one permission to be removed",
-                "That part stops working and everything else carries on.",
-              ],
+              "Switch it off",
+              "The calendar stops updating straight away. Nothing is deleted, and you can switch it back on.",
             ],
-          )}
+            [
+              "Delete it",
+              "The connection and its settings are removed for good. Setting it up again needs a fresh sign-in.",
+            ],
+            [
+              "Ask for one permission to be removed",
+              "That part stops working and everything else carries on.",
+            ],
+          ],
+        )}
 
           <div class="cta-row">
             <a class="btn primary" href="#/calendar/troubleshooting">If it stops working</a>
@@ -2066,42 +2075,42 @@ async ({ taskId }, extra) => {
           <p class="pg-lede">A calendar that quietly stops keeping up is usually one of four things, and every one of them can be checked in a minute.</p>
 
           ${table(
-            ["What you notice", "What has usually happened", "What to do"],
+          ["What you notice", "What has usually happened", "What to do"],
+          [
             [
-              [
-                "Nothing new appears at all",
-                "The connection was switched off, deleted, or replaced by a newer sign-in.",
-                'Open <b>Tokens</b>, find the row named <b>Calendar Sync</b>, and check the <b>Status</b> switch. If the row is gone, set the connection up again from the <a href="/">login page</a>.',
-              ],
-              [
-                "Some things keep up, others do not",
-                "One of the connection's permissions was switched off.",
-                "Ask an administrator to open <b>Token Permissions</b> on that row and switch it back on.",
-              ],
-              [
-                "It stopped after somebody changed role or left",
-                "The person the connection belongs to no longer has access to that environment.",
-                "Ask an administrator to check <b>Environment Access</b> for that environment.",
-              ],
-              [
-                "Your calendar app shows an error it never showed before",
-                "Something about the connection has changed, and the app is telling you.",
-                'Set the connection up again from the <a href="/">login page</a>, then switch the old one off in <b>Tokens</b>.',
-              ],
+              "Nothing new appears at all",
+              "The connection was switched off, deleted, or replaced by a newer sign-in.",
+              'Open <b>Tokens</b>, find the row named <b>Calendar Sync</b>, and check the <b>Status</b> switch. If the row is gone, set the connection up again from the <a href="/">login page</a>.',
             ],
-          )}
+            [
+              "Some things keep up, others do not",
+              "One of the connection's permissions was switched off.",
+              "Ask an administrator to open <b>Token Permissions</b> on that row and switch it back on.",
+            ],
+            [
+              "It stopped after somebody changed role or left",
+              "The person the connection belongs to no longer has access to that environment.",
+              "Ask an administrator to check <b>Environment Access</b> for that environment.",
+            ],
+            [
+              "Your calendar app shows an error it never showed before",
+              "Something about the connection has changed, and the app is telling you.",
+              'Set the connection up again from the <a href="/">login page</a>, then switch the old one off in <b>Tokens</b>.',
+            ],
+          ],
+        )}
 
           ${callout(
-            "tip",
-            "Check the console before anything else",
-            "The <b>Tokens</b> list shows whether the connection is on, and the <b>Activity log</b> shows every call your calendar has made, including the ones that were turned away. If nothing at all is in the log, nothing reached us, and the next place to look is your calendar app.",
-          )}
+          "tip",
+          "Check the console before anything else",
+          "The <b>Tokens</b> list shows whether the connection is on, and the <b>Activity log</b> shows every call your calendar has made, including the ones that were turned away. If nothing at all is in the log, nothing reached us, and the next place to look is your calendar app.",
+        )}
 
           ${callout(
-            "info",
-            "Asking for help?",
-            "Every message we send back includes a short reference, like <code>XPI-API-8ZTJ2QWF</code>. Copy it when you report the problem, and whoever picks it up can open that exact call instead of searching for it.",
-          )}
+          "info",
+          "Asking for help?",
+          "Every message we send back includes a short reference, like <code>XPI-API-8ZTJ2QWF</code>. Copy it when you report the problem, and whoever picks it up can open that exact call instead of searching for it.",
+        )}
 
           <div class="cta-row">
             <a class="btn primary" href="#/calendar/check">Check the connection</a>
@@ -2130,14 +2139,14 @@ async ({ taskId }, extra) => {
           <div class="nav-group-label">${g.label}</div>
           <nav class="nav-list">
             ${g.items
-              .map(
-                (p) => `
+            .map(
+              (p) => `
               <a class="nav-item" href="#/${p.id}" data-page="${p.id}">
                 <span class="nav-item-dot"></span>
                 <span>${p.label}</span>
               </a>`,
-              )
-              .join("")}
+            )
+            .join("")}
           </nav>
         </div>`,
       )
@@ -2624,9 +2633,9 @@ async ({ taskId }, extra) => {
       </div>
       <nav class="topnav" aria-label="Documentation">
         ${DOC_NAV.map(
-          (item) =>
-            `<a href="${item.href}" data-top="${item.id}" class="${item.id === groupId ? "active" : ""}">${item.label}</a>`,
-        ).join("\n        ")}
+      (item) =>
+        `<a href="${item.href}" data-top="${item.id}" class="${item.id === groupId ? "active" : ""}">${item.label}</a>`,
+    ).join("\n        ")}
         <button class="menu-btn" id="menu-btn" aria-label="Open menu">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
         </button>
@@ -2665,13 +2674,13 @@ async ({ taskId }, extra) => {
   <script>
     (function () {
       var PAGES = ${JSON.stringify(
-        pages.map((p) => ({
-          id: p.id,
-          group: p.group,
-          label: p.label,
-          keywords: p.keywords,
-        })),
-      )};
+      pages.map((p) => ({
+        id: p.id,
+        group: p.group,
+        label: p.label,
+        keywords: p.keywords,
+      })),
+    )};
       var defaultPage = ${JSON.stringify(defaultPage)};
       var MCP_ANY_URL = ${JSON.stringify(baseMcpUrl)};
       var CAL_SIGNIN = ${JSON.stringify(calendarSignInBase)};
