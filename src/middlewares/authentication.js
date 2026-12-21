@@ -48,6 +48,32 @@ const verifyBasicAuth = async (credentials) => {
 // that is kept apart; an admin can allow crossing (cross_token_access setting).
 const MCP_TOKEN_USE = "mcp";
 
+/**
+ * Why a bearer token was refused. Recorded on the activity row (never the token
+ * itself) so support can tell "re-add the connector" from "sign in again".
+ *
+ *   expired          the signed token is past its lifetime
+ *   revoked          its sign-in (refresh token family) was switched off
+ *   wrong_token_type an Xtend API token at /mcp, or an MCP token elsewhere
+ *   token_not_found  signed correctly, but the stored token record is gone
+ *   invalid_token    not a token we signed, or it is missing required parts
+ */
+export const TOKEN_REASON = {
+  EXPIRED: "expired",
+  REVOKED: "revoked",
+  WRONG_TYPE: "wrong_token_type",
+  NOT_FOUND: "token_not_found",
+  INVALID: "invalid_token",
+};
+
+const tokenError = (reason, message = "Invalid token") =>
+  Object.assign(new Error(message), { reason });
+
+const reasonFromVerifyError = (err) =>
+  err?.code === "FAST_JWT_EXPIRED" || err?.name === "TokenExpiredError"
+    ? TOKEN_REASON.EXPIRED
+    : TOKEN_REASON.INVALID;
+
 // Verify the XPI token and extract the token-record id + DEK.
 //
 // `surface` is "rest" (the default) or "mcp". /mcp accepts only MCP access
@@ -55,16 +81,22 @@ const MCP_TOKEN_USE = "mcp";
 // only as good as its refresh token family: revoking the family (sign-out,
 // admin revoke, a replayed refresh token) kills it before its own expiry.
 const verifyJWE = async (jweToken, surface = "rest") => {
-  const payload = verifyJwt(jweToken);
+  let payload;
+  try {
+    payload = verifyJwt(jweToken);
+  } catch (err) {
+    // The caller sees the same message as ever; the reason is for the log.
+    throw Object.assign(err, { reason: reasonFromVerifyError(err) });
+  }
 
   const isMcpToken = payload.s === MCP_TOKEN_USE;
   // An admin can switch on cross-token access (Settings), in which case a token
   // for one door also opens the other.
   if ((surface === "mcp") !== isMcpToken && !(await getCrossTokenAccess())) {
-    throw new Error("Invalid token");
+    throw tokenError(TOKEN_REASON.WRONG_TYPE);
   }
   if (isMcpToken && !(await McpTokens.IsFamilyActive(payload.f))) {
-    throw new Error("Invalid token");
+    throw tokenError(TOKEN_REASON.REVOKED);
   }
   // Usage stamp for the admin console; throttled, non-blocking, never throws.
   if (isMcpToken) McpTokens.TouchFamily(payload.f);
@@ -79,12 +111,12 @@ const verifyJWE = async (jweToken, surface = "rest") => {
   }
 
   if (!tid || !dekStr) {
-    throw new Error("Invalid token");
+    throw tokenError(TOKEN_REASON.INVALID);
   }
 
   const token = await Tokens.GetById(tid);
-  if (!token.id) {
-    throw new Error("Invalid token");
+  if (!token?.id) {
+    throw tokenError(TOKEN_REASON.NOT_FOUND);
   }
 
   return { token, dek: Buffer.from(dekStr, "base64") };
@@ -289,10 +321,16 @@ export const ResolveAuthFromJWT = async (jweToken, { surface = "rest" } = {}) =>
     if (!jweToken) throw new Error("No token provided");
 
     const { token, dek } = await verifyJWE(jweToken, surface);
-    return resolveAuth(token, dek);
+    // `await` so a failure after the token check lands in this catch (console
+    // error, 401 wrapper) instead of escaping as a bare rejection.
+    return await resolveAuth(token, dek);
   } catch (err) {
     console.error(new Date().toISOString(), err);
-    throw { message: err?.message || err, statusCode: 401 };
+    throw {
+      message: err?.message || err,
+      statusCode: 401,
+      reason: err?.reason || TOKEN_REASON.INVALID,
+    };
   }
 };
 
@@ -306,7 +344,7 @@ export const ResolveAuthFromCredentials = async (username, password) => {
       "base64",
     );
     const { token, dek } = await verifyBasicAuth(credentials);
-    return resolveAuth(token, dek);
+    return await resolveAuth(token, dek);
   } catch (err) {
     console.error(new Date().toISOString(), err);
     throw { message: err?.message || err, statusCode: 401 };

@@ -25,6 +25,7 @@ export const ACTIVITY_CSV_COLUMNS = [
   { key: "allowed", label: "Result" },
   { key: "status_code", label: "Status Code" },
   { key: "code", label: "Code" },
+  { key: "reason", label: "Reason" },
   { key: "reference_id", label: "Reference" },
 ];
 

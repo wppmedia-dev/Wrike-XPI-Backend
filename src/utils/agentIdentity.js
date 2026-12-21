@@ -34,7 +34,22 @@ const PATTERNS = [
     re: /claude(?!.?code)|anthropic-claude/i,
   },
   { key: "chatgpt", label: "ChatGPT", terms: ["chatgpt", "openai"], re: /chatgpt|openai/i },
-  { key: "copilot", label: "GitHub Copilot", terms: ["copilot"], re: /copilot/i },
+  // Copilot Studio (user-agent "CopilotStudio") must come before the generic
+  // copilot entry below, or it is labelled GitHub Copilot.
+  {
+    key: "copilot_studio",
+    label: "Copilot Studio",
+    terms: ["copilotstudio", "copilot studio", "copilot-studio"],
+    re: /copilot[\s_-]?studio/i,
+  },
+  {
+    key: "copilot",
+    label: "GitHub Copilot",
+    terms: ["copilot"],
+    // Anything with "copilot" in it that is not Copilot Studio.
+    notTerms: ["copilotstudio", "copilot studio", "copilot-studio"],
+    re: /copilot(?![\s_-]?studio)/i,
+  },
   { key: "cursor", label: "Cursor", terms: ["cursor"], re: /cursor/i },
   { key: "windsurf", label: "Windsurf", terms: ["windsurf"], re: /windsurf/i },
   {
@@ -87,6 +102,24 @@ export const agentIdentityOf = (row) => {
 
   const hit = PATTERNS.find((p) => p.re.test(ua));
   return hit ? { key: hit.key, label: hit.label } : { key: "other", label: "Other" };
+};
+
+/**
+ * The name the client gave in its `initialize` call (`clientInfo.name`, e.g.
+ * "McpToolsListClient"), read from the captured request body. Null when the
+ * request was not an initialize, or carried no name. Shown in the row details
+ * only: it identifies the software, but unlike the User-Agent it is not a
+ * column the filter runs on.
+ */
+export const clientInfoNameOf = (row) => {
+  const body = row?.request_payload?.body;
+  const messages = Array.isArray(body) ? body : body ? [body] : [];
+  for (const msg of messages) {
+    if (msg?.method !== "initialize") continue;
+    const name = msg?.params?.clientInfo?.name;
+    if (typeof name === "string" && name.trim()) return name.trim().slice(0, 100);
+  }
+  return null;
 };
 
 /** The vocabulary the filter/column offer, in the order they should list —
@@ -148,7 +181,21 @@ export const agentFilterClause = (agentKey, { Op }) => {
   if (!KNOWN_KEYS.has(agentKey)) return null;
 
   const entry = PATTERNS.find((p) => p.key === agentKey);
-  return {
+  const anyTerm = {
     [Op.or]: entry.terms.map((t) => ({ [uaPath]: { [Op.iLike]: `%${t}%` } })),
+  };
+  if (!entry.notTerms?.length) return anyTerm;
+  // e.g. GitHub Copilot: matches "copilot", but not the Copilot Studio ones.
+  return {
+    [Op.and]: [
+      anyTerm,
+      {
+        [Op.not]: {
+          [Op.or]: entry.notTerms.map((t) => ({
+            [uaPath]: { [Op.iLike]: `%${t}%` },
+          })),
+        },
+      },
+    ],
   };
 };

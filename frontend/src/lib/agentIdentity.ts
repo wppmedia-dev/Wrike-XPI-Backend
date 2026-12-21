@@ -11,6 +11,7 @@ export const AGENT_OPTIONS: { value: string; label: string }[] = [
   { value: "claude_code", label: "Claude Code" },
   { value: "claude", label: "Claude" },
   { value: "chatgpt", label: "ChatGPT" },
+  { value: "copilot_studio", label: "Copilot Studio" },
   { value: "copilot", label: "GitHub Copilot" },
   { value: "cursor", label: "Cursor" },
   { value: "windsurf", label: "Windsurf" },

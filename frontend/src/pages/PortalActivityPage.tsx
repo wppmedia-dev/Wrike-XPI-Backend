@@ -200,7 +200,7 @@ export default function PortalActivityPage({
 
   const [envFilter, setEnvFilter] = useState("");
   const [surfaceFilter, setSurfaceFilter] = useState<PortalSurface | "">("");
-  const [resultFilter, setResultFilter] = useState<"allowed" | "denied" | "">("");
+  const [resultFilter, setResultFilter] = useState<"allowed" | "denied" | "unsigned" | "">("");
   // The client that made the call (Claude, ChatGPT, VS Code, …), derived
   // server-side from the stored User-Agent header — see
   // src/utils/agentIdentity.js for what "" (all), "other" and "unknown" mean.
@@ -223,7 +223,7 @@ export default function PortalActivityPage({
   const [filtersDraft, setFiltersDraft] = useState({
     envFilter: "",
     surfaceFilter: "" as PortalSurface | "",
-    resultFilter: "" as "allowed" | "denied" | "",
+    resultFilter: "" as "allowed" | "denied" | "unsigned" | "",
     agentFilter: "",
     fromFilter: "",
     toFilter: "",
@@ -233,7 +233,7 @@ export default function PortalActivityPage({
   const [exportDraft, setExportDraft] = useState({
     envFilter: "",
     surfaceFilter: "" as PortalSurface | "",
-    resultFilter: "" as "allowed" | "denied" | "",
+    resultFilter: "" as "allowed" | "denied" | "unsigned" | "",
     agentFilter: "",
     searchFilter: "",
     fromFilter: "",
@@ -271,7 +271,11 @@ export default function PortalActivityPage({
             token_id: tokenFilterId,
             oauth_client_id: oauthClientId,
             surface: surfaceFilter || undefined,
-            allowed: resultFilter ? resultFilter === "allowed" : undefined,
+            allowed:
+              resultFilter === "allowed" || resultFilter === "denied"
+                ? resultFilter === "allowed"
+                : undefined,
+            signed_in: resultFilter === "unsigned" ? false : undefined,
             agent: agentFilter || undefined,
             search: searchFilter.trim() || undefined,
             from: fromFilter || undefined,
@@ -416,7 +420,11 @@ export default function PortalActivityPage({
         token_id: tokenFilterId,
         oauth_client_id: oauthClientId,
         surface: exportDraft.surfaceFilter || undefined,
-        allowed: exportDraft.resultFilter ? exportDraft.resultFilter === "allowed" : undefined,
+        allowed:
+          exportDraft.resultFilter === "allowed" || exportDraft.resultFilter === "denied"
+            ? exportDraft.resultFilter === "allowed"
+            : undefined,
+        signed_in: exportDraft.resultFilter === "unsigned" ? false : undefined,
         agent: exportDraft.agentFilter || undefined,
         search: exportDraft.searchFilter.trim() || undefined,
         from: exportDraft.fromFilter || undefined,
@@ -614,13 +622,14 @@ export default function PortalActivityPage({
                     { value: "", label: "All results" },
                     { value: "allowed", label: "Allowed" },
                     { value: "denied", label: "Denied" },
+                    { value: "unsigned", label: "Not signed in" },
                   ] as const
                 ).map((opt) => (
                   <button
                     key={opt.value || "all"}
                     type="button"
                     className={`pal-chip${
-                      opt.value === "denied"
+                      opt.value === "denied" || opt.value === "unsigned"
                         ? " pal-chip-danger"
                         : opt.value === "allowed"
                           ? " pal-chip-success"
@@ -630,7 +639,7 @@ export default function PortalActivityPage({
                     onClick={() =>
                       setFiltersDraft((d) => ({
                         ...d,
-                        resultFilter: opt.value as "allowed" | "denied" | "",
+                        resultFilter: opt.value as "allowed" | "denied" | "unsigned" | "",
                       }))
                     }
                   >
@@ -756,13 +765,14 @@ export default function PortalActivityPage({
                     { value: "", label: "All results" },
                     { value: "allowed", label: "Allowed" },
                     { value: "denied", label: "Denied" },
+                    { value: "unsigned", label: "Not signed in" },
                   ] as const
                 ).map((opt) => (
                   <button
                     key={opt.value || "all"}
                     type="button"
                     className={`pal-chip${
-                      opt.value === "denied"
+                      opt.value === "denied" || opt.value === "unsigned"
                         ? " pal-chip-danger"
                         : opt.value === "allowed"
                           ? " pal-chip-success"
@@ -772,7 +782,7 @@ export default function PortalActivityPage({
                     onClick={() =>
                       setExportDraft((d) => ({
                         ...d,
-                        resultFilter: opt.value as "allowed" | "denied" | "",
+                        resultFilter: opt.value as "allowed" | "denied" | "unsigned" | "",
                       }))
                     }
                   >
@@ -1148,8 +1158,19 @@ export default function PortalActivityPage({
                 </div>
                 <div>
                   <dt>Client</dt>
-                  <dd>{detailRow.client}</dd>
+                  <dd>
+                    {detailRow.client}
+                    {detailRow.client_info_name
+                      ? ` (${detailRow.client_info_name})`
+                      : ""}
+                  </dd>
                 </div>
+                {detailRow.reason && (
+                  <div>
+                    <dt>Reason</dt>
+                    <dd>{detailRow.reason}</dd>
+                  </div>
+                )}
                 <div>
                   <dt>Token</dt>
                   <dd>

@@ -32,7 +32,7 @@ const SAFE_HEADERS = [
 ];
 
 const SENSITIVE_KEY =
-  /secret|password|passwd|token|authorization|api[_-]?key|cookie|^code$|^state$|grant_type|refresh/i;
+  /secret|password|passwd|token|authorization|api[_-]?key|cookie|^code$|^state$|grant_type|refresh|verifier/i;
 
 const isSensitiveKey = (key) => SENSITIVE_KEY.test(String(key));
 
