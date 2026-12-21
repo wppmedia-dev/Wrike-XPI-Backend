@@ -1,5 +1,14 @@
 import models from "../../models";
-import { agentIdentityOf, agentFilterClause } from "../utils/agentIdentity";
+import {
+  agentIdentityOf,
+  agentFilterClause,
+  clientInfoNameOf,
+} from "../utils/agentIdentity";
+import {
+  NOT_SIGNED_IN_CODES,
+  OAUTH_CATEGORY,
+  isFullReference,
+} from "../utils/notSignedIn";
 import { buildResponseSnapshot } from "../utils/capture";
 
 const { Op } = models.Sequelize;
@@ -11,7 +20,15 @@ const { Op } = models.Sequelize;
  * time as new clients show up — a stored value would go stale the moment a
  * pattern changes, while a derived one is always read with today's rules.
  */
-const withAgent = (row) => ({ ...row, client: agentIdentityOf(row).label });
+const withAgent = (row) => ({
+  ...row,
+  client: agentIdentityOf(row).label,
+  // The name the client gave in its `initialize` call (e.g. McpToolsListClient),
+  // for the row details. Null when the request was not an initialize.
+  client_info_name: clientInfoNameOf(row),
+  // False for a call refused before any sign-in was proven.
+  signed_in: !NOT_SIGNED_IN_CODES.includes(row.code),
+});
 
 /**
  * API/MCP call activity log — storage only. Written on essentially every
@@ -36,6 +53,7 @@ const ROW_ATTRS = [
   "category",
   "mcp_tool",
   "reference_id",
+  "reason",
   "request_payload",
   "response_payload",
   "created_at",
@@ -57,6 +75,7 @@ export const Record = async (entry) => {
     ip: entry.ip || null,
     category: entry.category || null,
     reference_id: entry.referenceId || null,
+    reason: entry.reason ? String(entry.reason).slice(0, 64) : null,
     request_payload: entry.requestPayload || null,
     response_payload: entry.responsePayload || null,
   });
@@ -159,6 +178,89 @@ const withOAuthClient = (where, clientId) => {
 };
 
 /**
+ * "Not signed in": the calls refused before any sign-in was proven (no token,
+ * or a token that was refused). `signedIn === false` keeps only those;
+ * `true` keeps everything else; undefined applies no filter.
+ */
+const withSignedIn = (where, signedIn) => {
+  if (signedIn === undefined || signedIn === null) return;
+  where[Op.and] = [
+    ...(where[Op.and] || []),
+    signedIn
+      ? { [Op.or]: [{ code: null }, { code: { [Op.notIn]: NOT_SIGNED_IN_CODES } }] }
+      : { code: { [Op.in]: NOT_SIGNED_IN_CODES } },
+  ];
+};
+
+/**
+ * One call's pre-sign-in row, looked up by its FULL reference, for a user who
+ * does not own the environment (or the row has none).
+ *
+ * Only rows that are about a sign-in that never completed qualify: no
+ * environment recorded, and either refused for lack of a valid token or a
+ * /oauth step. Nothing else is reachable this way, and only these fields come
+ * back: time, result, reason and client. No IP, no email, no payloads, no
+ * environment: the caller holds the reference from their own error message and
+ * is owed an explanation of that one call, not a view of anyone's activity.
+ */
+export const FindPreAuthByReference = async (reference) => {
+  const ref = String(reference || "").trim().toUpperCase();
+  if (!isFullReference(ref)) return null;
+
+  const row = await models.ApiActivityLogs.findOne({
+    attributes: [
+      "id",
+      "surface",
+      "action",
+      "allowed",
+      "code",
+      "reason",
+      "status_code",
+      "category",
+      "reference_id",
+      "request_payload",
+      "created_at",
+    ],
+    where: {
+      reference_id: ref,
+      env_id: null,
+      [Op.or]: [
+        { code: { [Op.in]: NOT_SIGNED_IN_CODES } },
+        { category: OAUTH_CATEGORY },
+      ],
+    },
+  });
+  if (!row) return null;
+
+  const plain = row.get({ plain: true });
+  return {
+    id: plain.id,
+    env_id: null,
+    environment_name: null,
+    token_id: null,
+    surface: plain.surface,
+    actor_email: null,
+    action: plain.action,
+    resource: "",
+    method: null,
+    allowed: plain.allowed,
+    code: plain.code,
+    reason: plain.reason,
+    status_code: plain.status_code,
+    ip: null,
+    category: plain.category,
+    mcp_tool: null,
+    reference_id: plain.reference_id,
+    request_payload: null,
+    response_payload: null,
+    created_at: plain.created_at,
+    client: agentIdentityOf(plain).label,
+    client_info_name: null,
+    signed_in: !NOT_SIGNED_IN_CODES.includes(plain.code),
+  };
+};
+
+/**
  * Paginated, filtered listing for the admin console. `limit` is capped hard
  * (this table can get large fast) rather than trusting the caller.
  */
@@ -169,6 +271,7 @@ export const List = async ({
   search,
   surface,
   allowed,
+  signedIn,
   agent,
   from,
   to,
@@ -192,10 +295,12 @@ export const List = async ({
     where[Op.or] = [
       { actor_email: { [Op.iLike]: term } },
       { reference_id: { [Op.iLike]: term } },
+      { reason: { [Op.iLike]: term } },
     ];
   }
   if (surface) where.surface = surface;
   if (allowed !== undefined && allowed !== null) where.allowed = allowed;
+  withSignedIn(where, signedIn);
   if (from || to) where.created_at = createdAtRange(from, to);
   // Derived from the stored User-Agent header, not its own column — see
   // src/utils/agentIdentity.js for why (no MCP client-info handshake is
@@ -245,6 +350,7 @@ export const ExportRows = async ({
   search,
   surface,
   allowed,
+  signedIn,
   agent,
   from,
   to,
@@ -258,10 +364,12 @@ export const ExportRows = async ({
     where[Op.or] = [
       { actor_email: { [Op.iLike]: term } },
       { reference_id: { [Op.iLike]: term } },
+      { reason: { [Op.iLike]: term } },
     ];
   }
   if (surface) where.surface = surface;
   if (allowed !== undefined && allowed !== null) where.allowed = allowed;
+  withSignedIn(where, signedIn);
   if (from || to) where.created_at = createdAtRange(from, to);
   if (agent) {
     const clause = agentFilterClause(agent, { Op });

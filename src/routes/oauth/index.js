@@ -7,6 +7,7 @@ import { verifyFastifyJwt, verifyJwt } from "../../utils/jwtSecrets";
 import { OAuthClients } from "../../controllers";
 import { McpTokens } from "../../controllers";
 import { getMcpTokenLifetimes } from "../../utils/mcpTokenSettings";
+import { logOAuthStep } from "../../utils/preAuthActivity";
 
 // Marks a signed token as an MCP access token. Only /mcp accepts one, and /mcp
 // accepts nothing else (src/middlewares/authentication.js verifyJWE).
@@ -295,6 +296,37 @@ export const oauthRoute = (fastify, opts, done) => {
     },
   );
 
+  /**
+   * Sign-in steps are written to the activity log (category "oauth"), each with
+   * its result and, for a refusal, a short reason and the reference the client
+   * is shown. Until now nothing under /oauth was logged, so a sign-in window
+   * that closed straight away left no trace. Never the token, code or verifier
+   * themselves (src/utils/capture.js redacts those).
+   */
+  const refuse = (
+    req,
+    reply,
+    step,
+    status,
+    body,
+    { reason, environmentId, tokenId } = {},
+  ) => {
+    logOAuthStep({
+      req,
+      step,
+      statusCode: status,
+      allowed: false,
+      code: body?.error || null,
+      reason,
+      environmentId,
+      tokenId,
+      body,
+    });
+    return reply.code(status).send(body);
+  };
+  const accept = (req, step, statusCode, extra = {}) =>
+    logOAuthStep({ req, step, statusCode, allowed: true, ...extra });
+
   // The access token: short-lived, signed, and good only on /mcp. `t` is the
   // token row, `d` the DEK that opens its stored Wrike credential, `f` the
   // refresh token family it belongs to, which is what revocation switches off.
@@ -325,31 +357,53 @@ export const oauthRoute = (fastify, opts, done) => {
       } = req.query;
       const environment_id = environmentId || req.query.environment_id;
 
-      if (!redirect_uri) {
-        return reply.code(400).send({
-          error: "invalid_request",
-          error_description: "redirect_uri is required",
+      const refuseAuthorize = (status, body, reason) =>
+        refuse(req, reply, "authorize", status, body, {
+          reason,
+          environmentId: environment_id,
         });
+
+      if (!redirect_uri) {
+        return refuseAuthorize(
+          400,
+          {
+            error: "invalid_request",
+            error_description: "redirect_uri is required",
+          },
+          "redirect_uri_missing",
+        );
       }
       if (response_type && response_type !== "code") {
-        return reply.code(400).send({ error: "unsupported_response_type" });
+        return refuseAuthorize(
+          400,
+          { error: "unsupported_response_type" },
+          "unsupported_response_type",
+        );
       }
       if (!code_challenge || code_challenge_method !== "S256") {
-        return reply.code(400).send({
-          error: "invalid_request",
-          error_description:
-            "PKCE (code_challenge + code_challenge_method=S256) is required",
-        });
+        return refuseAuthorize(
+          400,
+          {
+            error: "invalid_request",
+            error_description:
+              "PKCE (code_challenge + code_challenge_method=S256) is required",
+          },
+          "pkce_missing",
+        );
       }
 
       // client_id is a signed JWT minted by /oauth/register embedding
       // { redirect_uris }. Unverifiable/absent ones fall back to loopback-only.
       const client = await inspectClient(fastify, client_id);
       if (CLIENT_REJECTION[client.state]) {
-        return reply.code(401).send({
-          error: "invalid_client",
-          error_description: CLIENT_REJECTION[client.state],
-        });
+        return refuseAuthorize(
+          401,
+          {
+            error: "invalid_client",
+            error_description: CLIENT_REJECTION[client.state],
+          },
+          `client_${client.state}`,
+        );
       }
       const allowedRedirects =
         client.state === "ok" && Array.isArray(client.claims?.redirect_uris)
@@ -357,23 +411,34 @@ export const oauthRoute = (fastify, opts, done) => {
           : null;
       if (allowedRedirects) {
         if (!allowedRedirects.includes(redirect_uri)) {
-          return reply.code(400).send({
-            error: "invalid_request",
-            error_description:
-              "redirect_uri is not registered for this client_id",
-          });
+          return refuseAuthorize(
+            400,
+            {
+              error: "invalid_request",
+              error_description:
+                "redirect_uri is not registered for this client_id",
+            },
+            "redirect_uri_not_registered",
+          );
         }
       } else if (!isLoopback(redirect_uri)) {
-        return reply.code(400).send({
-          error: "invalid_request",
-          error_description:
-            "Unregistered clients must use a loopback (127.0.0.1/localhost) redirect_uri",
-        });
+        return refuseAuthorize(
+          400,
+          {
+            error: "invalid_request",
+            error_description:
+              "Unregistered clients must use a loopback (127.0.0.1/localhost) redirect_uri",
+          },
+          client.state === "invalid"
+            ? "client_id_unrecognised"
+            : "redirect_uri_not_loopback",
+        );
       }
 
       const visibleCreds = getCachedVisibleWrikeCredentials();
 
       if (!environment_id) {
+        accept(req, "authorize (environment picker)", 200);
         return reply
           .type("text/html")
           .send(renderEnvironmentPicker({ visibleCreds, query: req.query }));
@@ -383,10 +448,14 @@ export const oauthRoute = (fastify, opts, done) => {
         (c) => String(c.id) === String(environment_id),
       );
       if (!knownEnv) {
-        return reply.code(400).send({
-          error: "invalid_request",
-          error_description: `Unknown environment_id: ${environment_id}`,
-        });
+        return refuseAuthorize(
+          400,
+          {
+            error: "invalid_request",
+            error_description: `Unknown environment_id: ${environment_id}`,
+          },
+          "unknown_environment",
+        );
       }
 
       // trusted: redirect_uri was checked above against the client's
@@ -411,12 +480,20 @@ export const oauthRoute = (fastify, opts, done) => {
         { trusted: true },
       );
 
+      accept(req, "authorize", 302, { environmentId: environment_id });
       return reply.redirect(redirectUrl);
     } catch (err) {
-      return reply.code(400).send({
-        error: "server_error",
-        error_description: err?.message || "Failed to start authorization",
-      });
+      return refuse(
+        req,
+        reply,
+        "authorize",
+        400,
+        {
+          error: "server_error",
+          error_description: err?.message || "Failed to start authorization",
+        },
+        { reason: "authorize_failed", environmentId: req.query?.environment_id },
+      );
     }
   };
 
@@ -439,6 +516,17 @@ export const oauthRoute = (fastify, opts, done) => {
   });
 
   fastify.post("/token", async (req, reply) => {
+    // The step as the log names it, and the environment once the code has been
+    // read (before that there is nothing to attribute it to).
+    let step = "token";
+    let logEnvironmentId = null;
+    const refuseToken = (status, body, reason, tokenId) =>
+      refuse(req, reply, step, status, body, {
+        reason,
+        environmentId: logEnvironmentId,
+        tokenId,
+      });
+
     try {
       const body = req.body || {};
       const { grant_type } = body;
@@ -446,29 +534,42 @@ export const oauthRoute = (fastify, opts, done) => {
       if (grant_type === "authorization_code") {
         const { code, code_verifier, redirect_uri } = body;
         if (!code || !code_verifier) {
-          return reply.code(400).send({ error: "invalid_request" });
+          return refuseToken(
+            400,
+            { error: "invalid_request" },
+            !code ? "code_missing" : "code_verifier_missing",
+          );
         }
 
         let decoded;
         try {
           decoded = verifyFastifyJwt(fastify, code);
-        } catch {
-          return reply.code(400).send({
-            error: "invalid_grant",
-            error_description: "Authorization code is invalid or expired",
-          });
+        } catch (err) {
+          return refuseToken(
+            400,
+            {
+              error: "invalid_grant",
+              error_description: "Authorization code is invalid or expired",
+            },
+            isExpiredError(err) ? "code_expired" : "code_invalid",
+          );
         }
+        logEnvironmentId = decoded.environmentId;
 
         if (
           redirect_uri &&
           decoded.redirect_uri &&
           redirect_uri !== decoded.redirect_uri
         ) {
-          return reply.code(400).send({
-            error: "invalid_grant",
-            error_description:
-              "redirect_uri does not match the one used at /authorize",
-          });
+          return refuseToken(
+            400,
+            {
+              error: "invalid_grant",
+              error_description:
+                "redirect_uri does not match the one used at /authorize",
+            },
+            "redirect_uri_mismatch",
+          );
         }
 
         const computedChallenge = crypto
@@ -476,20 +577,28 @@ export const oauthRoute = (fastify, opts, done) => {
           .update(code_verifier)
           .digest("base64url");
         if (computedChallenge !== decoded.code_challenge) {
-          return reply.code(400).send({
-            error: "invalid_grant",
-            error_description: "PKCE verification failed",
-          });
+          return refuseToken(
+            400,
+            {
+              error: "invalid_grant",
+              error_description: "PKCE verification failed",
+            },
+            "pkce_failed",
+          );
         }
 
         // Re-check the client: a registration revoked between /authorize
         // and here must not complete the exchange.
         const client = await inspectClient(fastify, decoded.client_id);
         if (CLIENT_REJECTION[client.state]) {
-          return reply.code(400).send({
-            error: "invalid_grant",
-            error_description: CLIENT_REJECTION[client.state],
-          });
+          return refuseToken(
+            400,
+            {
+              error: "invalid_grant",
+              error_description: CLIENT_REJECTION[client.state],
+            },
+            `client_${client.state}`,
+          );
         }
 
         const result = await WrikeTokenExchange(
@@ -524,6 +633,10 @@ export const oauthRoute = (fastify, opts, done) => {
             : null,
         });
 
+        accept(req, "token", 200, {
+          environmentId: decoded.environmentId,
+          tokenId: result.tokenId,
+        });
         noStore(reply);
         return reply.code(200).send({
           access_token: signAccessToken({
@@ -539,9 +652,14 @@ export const oauthRoute = (fastify, opts, done) => {
       }
 
       if (grant_type === "refresh_token") {
+        step = "refresh";
         const { refresh_token } = body;
         if (!refresh_token) {
-          return reply.code(400).send({ error: "invalid_request" });
+          return refuseToken(
+            400,
+            { error: "invalid_request" },
+            "refresh_token_missing",
+          );
         }
 
         let rotated;
@@ -553,21 +671,27 @@ export const oauthRoute = (fastify, opts, done) => {
           });
         } catch (err) {
           if (err?.code === "invalid_grant") {
-            return reply.code(400).send({
-              error: "invalid_grant",
-              error_description: err.message,
-            });
+            return refuseToken(
+              400,
+              { error: "invalid_grant", error_description: err.message },
+              "refresh_token_rejected",
+            );
           }
           // Anything else is on our side (database down, lock timeout). Saying
           // invalid_grant would make the client throw away a refresh token
           // that is still good, and its user would have to sign in again.
           console.log("Refresh failed:", err?.message || err);
-          return reply.code(503).send({
-            error: "temporarily_unavailable",
-            error_description: "Try again shortly",
-          });
+          return refuseToken(
+            503,
+            {
+              error: "temporarily_unavailable",
+              error_description: "Try again shortly",
+            },
+            "server_unavailable",
+          );
         }
 
+        accept(req, "refresh", 200, { tokenId: rotated.tokenId });
         noStore(reply);
         return reply.code(200).send({
           access_token: signAccessToken({
@@ -582,22 +706,34 @@ export const oauthRoute = (fastify, opts, done) => {
         });
       }
 
-      return reply.code(400).send({ error: "unsupported_grant_type" });
+      return refuseToken(
+        400,
+        { error: "unsupported_grant_type" },
+        "unsupported_grant_type",
+      );
     } catch (err) {
       if (err?.statusCode === 403) {
         // Environment allow list rejected this caller (see
         // WrikeTokenExchange -> evaluateAccess): a real OAuth2 error code,
         // not a malformed/expired grant.
-        return reply.code(403).send({
-          error: "access_denied",
-          error_description:
-            err?.message || "Access denied for this environment",
-        });
+        return refuseToken(
+          403,
+          {
+            error: "access_denied",
+            error_description:
+              err?.message || "Access denied for this environment",
+          },
+          "environment_access_denied",
+        );
       }
-      return reply.code(400).send({
-        error: "invalid_grant",
-        error_description: err?.message || "Token exchange failed",
-      });
+      return refuseToken(
+        400,
+        {
+          error: "invalid_grant",
+          error_description: err?.message || "Token exchange failed",
+        },
+        "token_exchange_failed",
+      );
     }
   });
 
@@ -640,6 +776,10 @@ export const oauthRoute = (fastify, opts, done) => {
       new Date().toISOString(),
       `[oauth] /revoke called with ${kind}; ${revoked ? "sign-in revoked" : "nothing to revoke"}`,
     );
+    // Always a 200 to the caller; the row says what, if anything, was revoked.
+    accept(req, "revoke", 200, {
+      reason: revoked ? `revoked_${kind}` : kind === "none" ? "no_token" : "nothing_to_revoke",
+    });
     return reply.code(200).send({});
   });
 
@@ -652,33 +792,48 @@ export const oauthRoute = (fastify, opts, done) => {
     async (req, reply) => {
       const { redirect_uris, client_name } = req.body || {};
 
+      const refuseRegister = (body, reason) =>
+        refuse(req, reply, "register", 400, body, { reason });
+
       if (!Array.isArray(redirect_uris) || redirect_uris.length === 0) {
-        return reply.code(400).send({
-          error: "invalid_client_metadata",
-          error_description:
-            "redirect_uris is required and must be a non-empty array",
-        });
+        return refuseRegister(
+          {
+            error: "invalid_client_metadata",
+            error_description:
+              "redirect_uris is required and must be a non-empty array",
+          },
+          "redirect_uris_missing",
+        );
       }
 
       if (redirect_uris.length > MAX_REDIRECT_URIS) {
-        return reply.code(400).send({
-          error: "invalid_client_metadata",
-          error_description: `At most ${MAX_REDIRECT_URIS} redirect_uris may be registered`,
-        });
+        return refuseRegister(
+          {
+            error: "invalid_client_metadata",
+            error_description: `At most ${MAX_REDIRECT_URIS} redirect_uris may be registered`,
+          },
+          "too_many_redirect_uris",
+        );
       }
 
       for (const uri of redirect_uris) {
         if (typeof uri !== "string" || uri.length > MAX_REDIRECT_URI_LENGTH) {
-          return reply.code(400).send({
-            error: "invalid_redirect_uri",
-            error_description: `redirect_uri must be a string of at most ${MAX_REDIRECT_URI_LENGTH} characters`,
-          });
+          return refuseRegister(
+            {
+              error: "invalid_redirect_uri",
+              error_description: `redirect_uri must be a string of at most ${MAX_REDIRECT_URI_LENGTH} characters`,
+            },
+            "redirect_uri_invalid",
+          );
         }
         if (!isLoopback(uri) && !isHttps(uri)) {
-          return reply.code(400).send({
-            error: "invalid_redirect_uri",
-            error_description: `redirect_uri must be loopback (127.0.0.1/localhost) or https: ${uri}`,
-          });
+          return refuseRegister(
+            {
+              error: "invalid_redirect_uri",
+              error_description: `redirect_uri must be loopback (127.0.0.1/localhost) or https: ${uri}`,
+            },
+            "redirect_uri_not_https",
+          );
         }
       }
 
@@ -721,6 +876,7 @@ export const oauthRoute = (fastify, opts, done) => {
         { expiresIn: `${OAUTH_CLIENT_TTL_DAYS}d` },
       );
 
+      accept(req, "register", 201);
       return reply.code(201).send({
         client_id,
         client_id_issued_at: issuedAt,

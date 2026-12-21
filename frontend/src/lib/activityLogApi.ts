@@ -44,6 +44,13 @@ export interface ActivityRow {
    * that succeeded was never given one. src/utils/activityReference.js.
    */
   reference_id: string | null;
+  /** Why the call was refused: no_token, expired, revoked, wrong_token_type,
+      token_not_found, invalid_token — or a sign-in step's failure. Never a token. */
+  reason: string | null;
+  /** The name the client gave in its initialize call (clientInfo.name). */
+  client_info_name: string | null;
+  /** False for a call refused before any sign-in was proven. */
+  signed_in: boolean;
   request_payload: unknown;
   response_payload: unknown;
   created_at: string;
@@ -79,6 +86,9 @@ export interface ActivityFilters {
   search?: string;
   surface?: Surface;
   allowed?: boolean;
+  /** false = only calls refused before any sign-in (no token, or a token that
+      was refused). */
+  signed_in?: boolean;
   /** The client key from AGENT_OPTIONS (src/utils/agentIdentity.js) — e.g.
       "claude", "copilot", "vscode", "other", "unknown". */
   agent?: string;
@@ -123,6 +133,7 @@ const qs = (filters: ActivityFilters): string => {
   if (filters.search) params.set("search", filters.search);
   if (filters.surface) params.set("surface", filters.surface);
   if (filters.allowed !== undefined) params.set("allowed", String(filters.allowed));
+  if (filters.signed_in !== undefined) params.set("signed_in", String(filters.signed_in));
   if (filters.agent) params.set("agent", filters.agent);
   if (filters.from) params.set("from", dayBoundary(filters.from, false));
   if (filters.to) params.set("to", dayBoundary(filters.to, true));

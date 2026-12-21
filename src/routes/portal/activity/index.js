@@ -1,6 +1,7 @@
 import { ActivityLog, Tokens, WrikeCredentials } from "../../../controllers";
 import { retentionDays } from "../../../utils/activityLog";
 import { toCsv } from "../../../utils/csv";
+import { isFullReference } from "../../../utils/notSignedIn";
 import { ACTIVITY_CSV_COLUMNS, toCsvRow } from "../../../utils/activityCsv";
 import {
   isEnvironmentInScope,
@@ -187,7 +188,8 @@ export const portalActivityRoute = (fastify, opts, done) => {
 
   fastify.get("/", { ...ListSchema, ...guard }, async (req, reply) => {
     try {
-      const { search, surface, allowed, agent, from, to, limit, offset } = req.query;
+      const { search, surface, allowed, signed_in, agent, from, to, limit, offset } =
+        req.query;
       const envId = await resolveAllowedEnvId(req.portalUser, req.query.env_id);
       const tokenFilter = await resolveAllowedTokenFilter(
         req.portalUser,
@@ -202,12 +204,31 @@ export const portalActivityRoute = (fastify, opts, done) => {
         search,
         surface,
         allowed: allowed === undefined ? undefined : allowed === "true",
+        signedIn: signed_in === undefined ? undefined : signed_in === "true",
         agent,
         from,
         to,
         limit,
         offset,
       });
+
+      // Calls that never signed in can carry no environment at all (the
+      // general MCP address, the early sign-in steps), so the environment
+      // scope above cannot show them. A user who holds the full reference from
+      // their own error message may look that one call up. Only for a
+      // non-admin whose scoped search found nothing: admins already see it.
+      if (
+        req.portalUser.role !== "admin" &&
+        !data.rows.length &&
+        !offset &&
+        isFullReference(search)
+      ) {
+        const own = await ActivityLog.FindPreAuthByReference(search);
+        if (own) {
+          data.rows = [own];
+          data.total = 1;
+        }
+      }
 
       return reply.code(200).send({ success: true, data });
     } catch (err) {
@@ -223,7 +244,7 @@ export const portalActivityRoute = (fastify, opts, done) => {
     { ...ExportSchema, ...guard },
     async (req, reply) => {
       try {
-        const { search, surface, allowed, agent, from, to } = req.query;
+        const { search, surface, allowed, signed_in, agent, from, to } = req.query;
         assertRangeWithinLimit(from, to);
         const envId = await resolveAllowedEnvId(req.portalUser, req.query.env_id);
         const tokenFilter = await resolveAllowedTokenFilter(
@@ -239,6 +260,7 @@ export const portalActivityRoute = (fastify, opts, done) => {
           search,
           surface,
           allowed: allowed === undefined ? undefined : allowed === "true",
+          signedIn: signed_in === undefined ? undefined : signed_in === "true",
           agent,
           from,
           to,

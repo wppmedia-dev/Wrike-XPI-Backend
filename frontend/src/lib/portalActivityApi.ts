@@ -36,6 +36,12 @@ export interface PortalActivityRow {
   /** The reference the caller was shown when this call failed ("XPI-XXXXXXXX").
       Set only on error rows. src/utils/activityReference.js. */
   reference_id: string | null;
+  /** Why the call was refused (no_token, expired, revoked, ...). */
+  reason: string | null;
+  /** The name the client gave in its initialize call, when it was one. */
+  client_info_name: string | null;
+  /** False for a call refused before any sign-in was proven. */
+  signed_in: boolean;
   created_at: string;
 }
 
@@ -71,6 +77,8 @@ export interface PortalActivityFilters {
   search?: string;
   surface?: PortalSurface;
   allowed?: boolean;
+  /** false = only calls refused before any sign-in. */
+  signed_in?: boolean;
   /** The client key from AGENT_OPTIONS (src/utils/agentIdentity.js) — e.g.
       "claude", "copilot", "vscode", "other", "unknown". */
   agent?: string;
@@ -99,6 +107,7 @@ const qs = (filters: PortalActivityFilters): string =>
     search: filters.search,
     surface: filters.surface,
     allowed: filters.allowed === undefined ? undefined : String(filters.allowed),
+    signed_in: filters.signed_in === undefined ? undefined : String(filters.signed_in),
     agent: filters.agent,
     from: filters.from,
     to: filters.to,
