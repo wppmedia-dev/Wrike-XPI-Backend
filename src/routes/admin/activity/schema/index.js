@@ -24,6 +24,9 @@ export const ListSchema = {
         search: { type: "string", maxLength: 320 },
         surface: { type: "string", enum: ["rest", "mcp"] },
         allowed: { type: "string", enum: ["true", "false"] },
+        // "false" = only calls refused before any sign-in (no token, or a
+        // token that was refused); "true" = everything else.
+        signed_in: { type: "string", enum: ["true", "false"] },
         // The client that made the call (Claude, ChatGPT, VS Code, GitHub
         // Copilot, …), derived from the stored User-Agent header — see
         // src/utils/agentIdentity.js for why this isn't its own column.
@@ -67,6 +70,9 @@ export const ExportSchema = {
         search: { type: "string", maxLength: 320 },
         surface: { type: "string", enum: ["rest", "mcp"] },
         allowed: { type: "string", enum: ["true", "false"] },
+        // "false" = only calls refused before any sign-in (no token, or a
+        // token that was refused); "true" = everything else.
+        signed_in: { type: "string", enum: ["true", "false"] },
         agent: { type: "string", enum: AGENT_KEYS },
         from: { type: "string" },
         to: { type: "string" },

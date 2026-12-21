@@ -1,4 +1,4 @@
-import { ResolveAuthFromJWT } from "../../middlewares/authentication";
+import { ResolveAuthFromJWT, TOKEN_REASON } from "../../middlewares/authentication";
 
 /**
  * Validate an MCP access token (from the MCP OAuth flow, see src/routes/oauth)
@@ -6,12 +6,21 @@ import { ResolveAuthFromJWT } from "../../middlewares/authentication";
  * not accepted here. Called once per HTTP request in
  * src/plugins/mcp.js — not per tool call.
  */
-export const resolveAuth = async (authToken) => {
-  if (!authToken?.trim()) return null;
+export const resolveAuth = async (authToken) =>
+  (await resolveAuthWithReason(authToken)).auth;
+
+/**
+ * Same check, but says why a token was refused: `{ auth }` on success,
+ * `{ auth: null, reason }` otherwise. `reason` is one of TOKEN_REASON
+ * (src/middlewares/authentication.js) or "no_token". Never carries the token.
+ */
+export const resolveAuthWithReason = async (authToken) => {
+  if (!authToken?.trim()) return { auth: null, reason: "no_token" };
   try {
-    return await ResolveAuthFromJWT(authToken.trim(), { surface: "mcp" });
-  } catch {
-    return null;
+    const auth = await ResolveAuthFromJWT(authToken.trim(), { surface: "mcp" });
+    return { auth };
+  } catch (err) {
+    return { auth: null, reason: err?.reason || TOKEN_REASON.INVALID };
   }
 };
 

@@ -5,7 +5,8 @@ const {
   StreamableHTTPServerTransport,
 } = require("@modelcontextprotocol/sdk/server/streamableHttp.js");
 const { createMcpServer } = require("../mcp/index.js");
-const { resolveAuth } = require("../mcp/tools/auth.js");
+const { resolveAuthWithReason } = require("../mcp/tools/auth.js");
+const { environmentFromUrl } = require("../utils/preAuthActivity.js");
 const {
   evaluateAccess,
   clientIp,
@@ -21,6 +22,17 @@ const {
   captureRequest,
   buildResponseSnapshot,
 } = require("../utils/capture.js");
+
+// Human wording for each refusal reason, sent back to the client. The reasons
+// themselves (src/middlewares/authentication.js TOKEN_REASON) are what is stored.
+const REJECTION_DESCRIPTION = {
+  no_token: "Authorization required",
+  expired: "Token has expired",
+  revoked: "Token has been revoked",
+  wrong_token_type: "Token is not an MCP access token",
+  token_not_found: "Token is no longer recognised",
+  invalid_token: "Token is invalid",
+};
 
 /**
  * Fastify plugin that exposes the MCP (Model Context Protocol) endpoint.
@@ -82,17 +94,57 @@ module.exports = async function (fastify, opts) {
     resourceMetadataUrl,
     reference,
   ) => {
+    const body = {
+      error: "invalid_token",
+      error_description: description,
+      reference,
+    };
     reply
       .code(401)
       .header(
         "WWW-Authenticate",
         `Bearer error="invalid_token", error_description="${description}", resource_metadata="${resourceMetadataUrl}"`,
       )
-      .send({
-        error: "invalid_token",
-        error_description: description,
-        reference,
-      });
+      .send(body);
+    return body;
+  };
+
+  /**
+   * The activity row and the 401 for a call that never signed in.
+   *
+   * The environment comes from the /mcp/<environment id> URL and is NOT
+   * verified: anyone can aim a call at any environment, so it says where the
+   * call was headed, not who it was. The row is written before the response
+   * goes out, so the error body is built first and handed to the row here
+   * (the onSend hook would otherwise find nothing: "No response payload
+   * captured").
+   */
+  const rejectUnsigned = async (req, reply, resourceMetadataUrl, recordActivity, { code, reason }) => {
+    const reference = referenceOnce(req);
+    const description =
+      REJECTION_DESCRIPTION[reason] || REJECTION_DESCRIPTION.invalid_token;
+    const body = {
+      error: "invalid_token",
+      error_description: description,
+      reference,
+    };
+    const env = await environmentFromUrl(req.params?.environmentId);
+    recordActivity({
+      envId: env.envId,
+      environmentName: env.environmentName,
+      allowed: false,
+      code,
+      reason,
+      statusCode: 401,
+      referenceId: reference,
+      responsePayload: buildResponseSnapshot(401, body),
+    });
+    // Same line support greps for: ties the user's reference to this server.
+    console.log(
+      new Date().toISOString(),
+      `[mcp] rejected ${code} reason=${reason} ref=${reference}`,
+    );
+    return sendUnauthorized(reply, description, resourceMetadataUrl, reference);
   };
 
   // Shared POST handler for both /mcp and /mcp/:environmentId — auth
@@ -120,6 +172,8 @@ module.exports = async function (fastify, opts) {
       code,
       statusCode,
       referenceId,
+      reason,
+      responsePayload,
     }) =>
       logActivity({
         envId: envId || null,
@@ -146,10 +200,11 @@ module.exports = async function (fastify, opts) {
         code,
         statusCode,
         referenceId: referenceId || null,
+        reason: reason || null,
         ip: clientIp(req),
         category: "mcp",
         requestPayload: captureRequest(req),
-        responsePayload: req.activityResponsePayload || null,
+        responsePayload: responsePayload || req.activityResponsePayload || null,
       });
 
     /**
@@ -169,36 +224,18 @@ module.exports = async function (fastify, opts) {
     const authHeader = req.headers.authorization || "";
     const [scheme, token] = authHeader.split(" ");
     if (scheme?.toLowerCase() !== "bearer" || !token) {
-      const reference = referenceOnce(req);
-      recordActivity({
-        allowed: false,
+      return rejectUnsigned(req, reply, resourceMetadataUrl, recordActivity, {
         code: "UNAUTHORIZED",
-        statusCode: 401,
-        referenceId: reference,
+        reason: "no_token",
       });
-      return sendUnauthorized(
-        reply,
-        "Authorization required",
-        resourceMetadataUrl,
-        reference,
-      );
     }
 
-    const auth = await resolveAuth(token);
+    const { auth, reason: rejectionReason } = await resolveAuthWithReason(token);
     if (!auth) {
-      const reference = referenceOnce(req);
-      recordActivity({
-        allowed: false,
+      return rejectUnsigned(req, reply, resourceMetadataUrl, recordActivity, {
         code: "TOKEN_INVALID",
-        statusCode: 401,
-        referenceId: reference,
+        reason: rejectionReason,
       });
-      return sendUnauthorized(
-        reply,
-        "Token is invalid or expired",
-        resourceMetadataUrl,
-        reference,
-      );
     }
 
     // Environment access scope, immediately after token validation — same

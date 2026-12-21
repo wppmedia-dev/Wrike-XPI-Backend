@@ -56,6 +56,13 @@ module.exports = (sequelize, DataTypes) => {
        * migrations/20260918160000-add-reference-id-to-api-activity-logs.js.
        */
       reference_id: { type: DataTypes.STRING(32), allowNull: true },
+      /**
+       * The specific refusal reason (no_token, expired, revoked,
+       * wrong_token_type, token_not_found, ...) or a sign-in step's failure.
+       * Never a token. See
+       * migrations/20261221000000-add-reason-to-api-activity-logs.js.
+       */
+      reason: { type: DataTypes.STRING(64), allowNull: true },
       request_payload: { type: DataTypes.JSON, allowNull: true },
       response_payload: { type: DataTypes.JSON, allowNull: true },
       created_at: { type: DataTypes.DATE },
