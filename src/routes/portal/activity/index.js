@@ -7,7 +7,12 @@ import {
   isEnvironmentInScope,
   scopedEnvironmentIdsFor,
 } from "../../../utils/portalScope";
-import { ListSchema, SummarySchema, ExportSchema } from "../../admin/activity/schema";
+import {
+  ListSchema,
+  SummarySchema,
+  ExportSchema,
+  GroupsSchema,
+} from "../../admin/activity/schema";
 import {
   verifyPortalJWT,
   requirePasswordChanged,
@@ -186,10 +191,48 @@ export const portalActivityRoute = (fastify, opts, done) => {
     },
   );
 
+  // Repeated rejections, grouped. Scoped by the same two resolvers as the list,
+  // so a user can only ever group calls aimed at their own environments: the
+  // general MCP address (no environment) is never part of anyone's groups.
+  fastify.get("/groups", { ...GroupsSchema, ...guard }, async (req, reply) => {
+    try {
+      const envId = await resolveAllowedEnvId(req.portalUser, req.query.env_id);
+      const tokenFilter = await resolveAllowedTokenFilter(
+        req.portalUser,
+        req.query.token_id,
+        envId,
+      );
+      const data = await ActivityLog.Groups({
+        envId: tokenFilter.envId,
+        tokenId: tokenFilter.tokenId,
+        oauthClientId: req.query.oauth_client_id,
+        search: req.query.search,
+        agent: req.query.agent,
+        from: req.query.from,
+        to: req.query.to,
+        groupBy: req.query.group_by ? req.query.group_by.split(",") : undefined,
+      });
+      return reply.code(200).send({ success: true, data });
+    } catch (err) {
+      return fail(reply, err);
+    }
+  });
+
   fastify.get("/", { ...ListSchema, ...guard }, async (req, reply) => {
     try {
-      const { search, surface, allowed, signed_in, agent, from, to, limit, offset } =
-        req.query;
+      const {
+        search,
+        surface,
+        allowed,
+        signed_in,
+        failed,
+        ip_range,
+        agent,
+        from,
+        to,
+        limit,
+        offset,
+      } = req.query;
       const envId = await resolveAllowedEnvId(req.portalUser, req.query.env_id);
       const tokenFilter = await resolveAllowedTokenFilter(
         req.portalUser,
@@ -205,6 +248,8 @@ export const portalActivityRoute = (fastify, opts, done) => {
         surface,
         allowed: allowed === undefined ? undefined : allowed === "true",
         signedIn: signed_in === undefined ? undefined : signed_in === "true",
+        failed: failed === "true",
+        ipRange: ip_range,
         agent,
         from,
         to,
@@ -244,7 +289,17 @@ export const portalActivityRoute = (fastify, opts, done) => {
     { ...ExportSchema, ...guard },
     async (req, reply) => {
       try {
-        const { search, surface, allowed, signed_in, agent, from, to } = req.query;
+        const {
+          search,
+          surface,
+          allowed,
+          signed_in,
+          failed,
+          ip_range,
+          agent,
+          from,
+          to,
+        } = req.query;
         assertRangeWithinLimit(from, to);
         const envId = await resolveAllowedEnvId(req.portalUser, req.query.env_id);
         const tokenFilter = await resolveAllowedTokenFilter(
@@ -261,6 +316,8 @@ export const portalActivityRoute = (fastify, opts, done) => {
           surface,
           allowed: allowed === undefined ? undefined : allowed === "true",
           signedIn: signed_in === undefined ? undefined : signed_in === "true",
+        failed: failed === "true",
+        ipRange: ip_range,
           agent,
           from,
           to,

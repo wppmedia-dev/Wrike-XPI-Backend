@@ -1,4 +1,5 @@
 import { portalFetch } from "./portalAuthApi";
+import type { ActivityGroups } from "./activityLogApi";
 import { toQueryString } from "./queryString";
 
 /* ── Types ──────────────────────────────────────────────────────────────
@@ -42,6 +43,8 @@ export interface PortalActivityRow {
   client_info_name: string | null;
   /** False for a call refused before any sign-in was proven. */
   signed_in: boolean;
+  /** Permitted, but the tool or request then failed. */
+  failed: boolean;
   created_at: string;
 }
 
@@ -79,6 +82,12 @@ export interface PortalActivityFilters {
   allowed?: boolean;
   /** false = only calls refused before any sign-in. */
   signed_in?: boolean;
+  /** true = calls that were permitted but then failed. */
+  failed?: boolean;
+  /** One IPv4 /24 as a group names it; IPv6 ranges are ignored. */
+  ip_range?: string;
+  /** Comma-separated GroupDimensions; only the /groups route reads it. */
+  group_by?: string;
   /** The client key from AGENT_OPTIONS (src/utils/agentIdentity.js) — e.g.
       "claude", "copilot", "vscode", "other", "unknown". */
   agent?: string;
@@ -108,6 +117,9 @@ const qs = (filters: PortalActivityFilters): string =>
     surface: filters.surface,
     allowed: filters.allowed === undefined ? undefined : String(filters.allowed),
     signed_in: filters.signed_in === undefined ? undefined : String(filters.signed_in),
+    failed: filters.failed ? "true" : undefined,
+    ip_range: filters.ip_range,
+    group_by: filters.group_by,
     agent: filters.agent,
     from: filters.from,
     to: filters.to,
@@ -133,6 +145,13 @@ export const getPortalActivityConfig = (token: string) =>
 
 export const listPortalActivity = (token: string, filters: PortalActivityFilters = {}) =>
   request<PortalActivityList>(token, qs(filters));
+
+/** GET /api/v1/portal/activity-logs/groups — repeated rejections, grouped, for
+    the caller's own environments only. */
+export const listPortalActivityGroups = (
+  token: string,
+  filters: PortalActivityFilters = {},
+) => request<ActivityGroups>(token, `/groups${qs(filters)}`);
 
 /**
  * GET /api/v1/portal/activity-logs/export — same filters as the list, minus

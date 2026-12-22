@@ -13,10 +13,21 @@ import { REFRESH_REUSE_GRACE_SECONDS } from "../utils/mcpTokenPolicy";
  * a caller cannot tell an unknown token from an expired, spent or revoked one.
  */
 
-const invalidGrant = () => ({
+/**
+ * The caller always gets the same message (an unknown token must look like an
+ * expired one). `reason` and `tokenId` are for the activity log only:
+ *
+ *   not_found   no such refresh token
+ *   expired     the refresh token's lifetime has passed
+ *   revoked     its sign-in was switched off (sign-out, admin)
+ *   reused      it was presented again after use: the sign-in is now revoked
+ */
+const invalidGrant = (reason = "not_found", tokenId = null) => ({
   statusCode: 400,
   code: "invalid_grant",
   message: "Refresh token is invalid or expired",
+  reason,
+  tokenId,
 });
 
 const expiryFrom = (now, ttlSeconds) =>
@@ -103,7 +114,8 @@ export const Rotate = async ({
   refreshTtlSeconds,
   lifetimesFor,
 }) => {
-  if (typeof refreshToken !== "string" || !refreshToken) throw invalidGrant();
+  if (typeof refreshToken !== "string" || !refreshToken)
+    throw invalidGrant("not_found");
 
   const tokenHash = crypto.hashRefreshToken(refreshToken);
   const now = new Date();
@@ -114,14 +126,25 @@ export const Rotate = async ({
       transaction,
       lock: transaction.LOCK.UPDATE,
     });
-    if (!row) return { invalid: true };
+    if (!row) return { invalid: true, reason: "not_found" };
 
     const family = await models.McpTokenFamilies.findByPk(row.family_id, {
       transaction,
       lock: transaction.LOCK.UPDATE,
     });
-    if (!family || family.revoked_at) return { invalid: true };
-    if (row.expires_at <= now) return { invalid: true };
+    if (!family) return { invalid: true, reason: "not_found" };
+    const familyTokenId = family.token_id;
+    if (family.revoked_at) {
+      return {
+        invalid: true,
+        tokenId: familyTokenId,
+        reason:
+          family.revoked_reason === "refresh_token_reuse" ? "reused" : "revoked",
+      };
+    }
+    if (row.expires_at <= now) {
+      return { invalid: true, tokenId: familyTokenId, reason: "expired" };
+    }
 
     if (row.used_at) {
       const sinceUse = (now.getTime() - row.used_at.getTime()) / 1000;
@@ -130,7 +153,7 @@ export const Rotate = async ({
           { revoked_at: now, revoked_reason: "refresh_token_reuse" },
           { transaction },
         );
-        return { invalid: true };
+        return { invalid: true, tokenId: familyTokenId, reason: "reused" };
       }
     } else {
       await row.update({ used_at: now }, { transaction });
@@ -187,8 +210,83 @@ export const Rotate = async ({
     };
   });
 
-  if (outcome.invalid) throw invalidGrant();
+  if (outcome.invalid) throw invalidGrant(outcome.reason, outcome.tokenId);
   return outcome;
+};
+
+/**
+ * The token a refresh token belongs to, read without changing anything, so a
+ * sign-out (/oauth/revoke) can be attributed. Null when it is unknown.
+ */
+export const FindTokenIdByRefreshToken = async (refreshToken) => {
+  if (typeof refreshToken !== "string" || !refreshToken) return null;
+  const row = await models.McpRefreshTokens.findOne({
+    attributes: ["family_id"],
+    where: { token_hash: crypto.hashRefreshToken(refreshToken) },
+  });
+  if (!row) return null;
+  const family = await models.McpTokenFamilies.findByPk(row.family_id, {
+    attributes: ["token_id"],
+  });
+  return family?.token_id || null;
+};
+
+/**
+ * The stored facts about a token's sign-ins, newest first, for the Sessions
+ * page (src/utils/sessionDetails.js turns them into what is shown).
+ *
+ * Metadata only: no token, no hash, no wrapped key is selected. client_id and
+ * last_used_at are columns the model deliberately does not declare (see
+ * models/mcp_token_families.js), so this is plain SQL, and it degrades to the
+ * columns every database has when those migrations have not run yet, rather
+ * than failing the whole popup.
+ */
+export const GetSessions = async (tokenId, { limit = 5 } = {}) => {
+  if (!tokenId) return [];
+
+  const latestRefresh = `
+    LEFT JOIN LATERAL (
+      SELECT r.created_at, r.expires_at
+        FROM mcp_refresh_tokens r
+       WHERE r.family_id = f.id
+       ORDER BY r.created_at DESC
+       LIMIT 1
+    ) lr ON TRUE`;
+  const refreshCount = `(SELECT COUNT(*)::int FROM mcp_refresh_tokens r WHERE r.family_id = f.id)`;
+
+  const run = (sql) =>
+    models.sequelize.query(sql, {
+      replacements: { tokenId, limit },
+      type: models.Sequelize.QueryTypes.SELECT,
+    });
+
+  try {
+    return await run(`
+      SELECT f.created_at, f.last_rotated_at, f.last_used_at, f.revoked_at,
+             f.revoked_reason, f.client_id, c.client_name,
+             ${refreshCount} AS refresh_count,
+             lr.created_at AS refresh_issued_at, lr.expires_at AS refresh_expires_at
+        FROM mcp_token_families f
+        LEFT JOIN oauth_clients c ON c.id = f.client_id
+        ${latestRefresh}
+       WHERE f.token_id = :tokenId
+       ORDER BY f.created_at DESC
+       LIMIT :limit`);
+  } catch (err) {
+    console.warn(
+      new Date().toISOString(),
+      `[mcp-tokens] sign-in details without client and last-used (migrations not run?): ${err?.message || err}`,
+    );
+    return run(`
+      SELECT f.created_at, f.last_rotated_at, f.revoked_at, f.revoked_reason,
+             ${refreshCount} AS refresh_count,
+             lr.created_at AS refresh_issued_at, lr.expires_at AS refresh_expires_at
+        FROM mcp_token_families f
+        ${latestRefresh}
+       WHERE f.token_id = :tokenId
+       ORDER BY f.created_at DESC
+       LIMIT :limit`);
+  }
 };
 
 /** Whether a family may still be used. False for unknown and revoked ones. */

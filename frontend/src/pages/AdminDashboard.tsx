@@ -30,11 +30,13 @@ import {
 } from "../lib/adminApi";
 import {
   deactivateToken,
+  getTokenSessions,
   listTokens,
   setTokenStatus,
   type AdminToken,
   type TokenListQuery,
 } from "../lib/tokenPermissionsApi";
+import TokenSessions from "../components/TokenSessions";
 import EnvironmentAccess from "./EnvironmentAccess";
 import RedirectUrls from "./RedirectUrls";
 import PortalUserPermissions from "./PortalUserPermissions";
@@ -659,6 +661,15 @@ export default function AdminDashboard() {
   const [tokPermsTokenId, setTokPermsTokenId] = useState<string | null>(null);
   const [tokPermsLabel, setTokPermsLabel] = useState<string | null>(null);
   const [tokPermsOpen, setTokPermsOpen] = useState(false);
+
+  // Sign-in details: the access and refresh token facts for one token.
+  const [tokSessionsTokenId, setTokSessionsTokenId] = useState<string | null>(null);
+  const [tokSessionsLabel, setTokSessionsLabel] = useState("");
+
+  function openTokenSessions(token: AdminToken) {
+    setTokSessionsTokenId(token.id);
+    setTokSessionsLabel(tokenLabel(token));
+  }
 
   function openTokenPermissions(token: AdminToken) {
     setTokPermsTokenId(token.id);
@@ -1780,6 +1791,7 @@ export default function AdminDashboard() {
                   total={tokenTotal}
                   onSearch={searchTokens}
                   onPermissions={openTokenPermissions}
+                  onSessions={openTokenSessions}
                   onToggleStatus={handleTokenToggle}
                   onActivityLogs={openTokenActivityLogs}
                   envScope={tokensEnvScope}
@@ -1921,6 +1933,16 @@ export default function AdminDashboard() {
         username={permsUsername}
         open={permsOpen}
         onClose={() => setPermsOpen(false)}
+      />
+
+      {/* ═══════════ TOKEN: SIGN-IN DETAILS MODAL ═══════════ */}
+      <TokenSessions
+        tokenId={tokSessionsTokenId}
+        tokenLabel={tokSessionsLabel}
+        open={!!tokSessionsTokenId}
+        onClose={() => setTokSessionsTokenId(null)}
+        load={getTokenSessions}
+        onError={(message) => toast(message, "error")}
       />
 
       {/* ═══════════ TOKEN: PERMISSIONS MODAL ═══════════ */}

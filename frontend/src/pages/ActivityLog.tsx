@@ -4,6 +4,7 @@ import {
   getActivityConfig,
   getActivitySummary,
   listActivity,
+  listActivityGroups,
   type ActivityConfig,
   type ActivityRow,
   type ActivitySummary,
@@ -11,6 +12,8 @@ import {
 } from "../lib/activityLogApi";
 import type { AdminEnvironment } from "../lib/adminApi";
 import { toast } from "../lib/notify";
+import ActivityGroups from "../components/ActivityGroups";
+import type { ActivityGroup, GroupDimension } from "../lib/activityLogApi";
 import { AGENT_OPTIONS } from "../lib/agentIdentity";
 import AdminSelect from "../components/AdminSelect";
 import { CopyButton } from "../components/ui/CopyButton";
@@ -128,11 +131,17 @@ export default function ActivityLog({
 
   const [envFilter, setEnvFilter] = useState("");
   const [surfaceFilter, setSurfaceFilter] = useState<Surface | "">("");
-  const [resultFilter, setResultFilter] = useState<"allowed" | "denied" | "unsigned" | "">("");
+  const [resultFilter, setResultFilter] = useState<"allowed" | "denied" | "failed" | "unsigned" | "">("");
   // The client that made the call (Claude, ChatGPT, VS Code, …), derived
   // server-side from the stored User-Agent header — see
   // src/utils/agentIdentity.js for what "" (all), "other" and "unknown" mean.
   const [agentFilter, setAgentFilter] = useState("");
+  // List or Grouped. Grouped folds repeated rejections into one line per
+  // environment / client / IP range (components/ActivityGroups.tsx); "View
+  // calls" on a group comes back to the list with that group's filters set.
+  const [grouped, setGrouped] = useState(false);
+  // One IPv4 /24, set only by drilling down from a group.
+  const [ipRangeFilter, setIpRangeFilter] = useState("");
   // The one search box. It matches the caller's email and the reference id of
   // a failed call, because those are the two things a person arrives here
   // holding — an email from the caller, or the id out of the error message.
@@ -156,7 +165,7 @@ export default function ActivityLog({
   const [filtersDraft, setFiltersDraft] = useState({
     envFilter: "",
     surfaceFilter: "" as Surface | "",
-    resultFilter: "" as "allowed" | "denied" | "unsigned" | "",
+    resultFilter: "" as "allowed" | "denied" | "failed" | "unsigned" | "",
     agentFilter: "",
     fromFilter: "",
     toFilter: "",
@@ -170,7 +179,7 @@ export default function ActivityLog({
   const [exportDraft, setExportDraft] = useState({
     envFilter: "",
     surfaceFilter: "" as Surface | "",
-    resultFilter: "" as "allowed" | "denied" | "unsigned" | "",
+    resultFilter: "" as "allowed" | "denied" | "failed" | "unsigned" | "",
     agentFilter: "",
     searchFilter: "",
     fromFilter: "",
@@ -210,6 +219,8 @@ export default function ActivityLog({
                 ? resultFilter === "allowed"
                 : undefined,
             signed_in: resultFilter === "unsigned" ? false : undefined,
+            failed: resultFilter === "failed" ? true : undefined,
+            ip_range: ipRangeFilter || undefined,
             agent: agentFilter || undefined,
             search: searchFilter.trim() || undefined,
             from: fromFilter || undefined,
@@ -234,7 +245,7 @@ export default function ActivityLog({
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [envFilter, surfaceFilter, resultFilter, agentFilter, searchFilter, fromFilter, toFilter, pageSize, tokenFilterId, oauthClientId],
+    [envFilter, surfaceFilter, resultFilter, agentFilter, searchFilter, fromFilter, toFilter, pageSize, tokenFilterId, oauthClientId, ipRangeFilter],
   );
 
   useEffect(() => {
@@ -245,7 +256,7 @@ export default function ActivityLog({
     }
     load(0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, envFilter, surfaceFilter, resultFilter, agentFilter, fromFilter, toFilter, pageSize, tokenFilterId, oauthClientId]);
+  }, [active, envFilter, surfaceFilter, resultFilter, agentFilter, fromFilter, toFilter, pageSize, tokenFilterId, oauthClientId, ipRangeFilter]);
 
   // Top-bar Refresh — reload the current page (keeps filters + page) and the
   // summary stats without resetting the view.
@@ -266,6 +277,57 @@ export default function ActivityLog({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchFilter]);
+
+  // The grouped view reads the search box too, but not on every keystroke.
+  const [groupSearch, setGroupSearch] = useState("");
+  useEffect(() => {
+    const t = window.setTimeout(() => setGroupSearch(searchFilter.trim()), 350);
+    return () => window.clearTimeout(t);
+  }, [searchFilter]);
+
+  const loadGroups = (dims: GroupDimension[]) =>
+    listActivityGroups({
+        env_id: envFilter || undefined,
+        token_id: tokenFilterId,
+        oauth_client_id: oauthClientId,
+        agent: agentFilter || undefined,
+        search: groupSearch || undefined,
+        from: fromFilter || undefined,
+        to: toFilter || undefined,
+        group_by: dims.join(","),
+      });
+
+  // Everything the groups depend on, as one value: a change reloads them.
+  const groupsKey = JSON.stringify([
+    envFilter, agentFilter, groupSearch, fromFilter, toFilter, tokenFilterId, oauthClientId,
+  ]);
+
+  // "View calls": back to the list, narrowed to what the group was. Only the
+  // dimensions the groups were folded by apply; a dimension that was not part
+  // of the grouping says nothing about this group.
+  const viewGroupCalls = (group: ActivityGroup, dims: GroupDimension[]) => {
+    setGrouped(false);
+    setResultFilter("unsigned");
+    if (dims.includes("environment") && group.environment_id) {
+      setEnvFilter(group.environment_id);
+    }
+    if (dims.includes("client") && group.client) {
+      setAgentFilter(AGENT_OPTIONS.find((o) => o.label === group.client)?.value || "");
+    }
+    if (dims.includes("reason") && group.reason) setSearchFilter(group.reason);
+    if (dims.includes("ip_range") && group.ip_range) {
+      if (/\.0\/24$/.test(group.ip_range)) {
+        setIpRangeFilter(group.ip_range);
+      } else {
+        setIpRangeFilter("");
+        if (group.ip_range !== "unknown") {
+          toast("IPv6 ranges can't be filtered: showing every address.", "info");
+        }
+      }
+    } else {
+      setIpRangeFilter("");
+    }
+  };
 
   const page = Math.floor(offset / pageSize) + 1;
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
@@ -307,7 +369,7 @@ export default function ActivityLog({
     const cleared = {
       envFilter: "",
       surfaceFilter: "" as Surface | "",
-      resultFilter: "" as "allowed" | "denied" | "unsigned" | "",
+      resultFilter: "" as "allowed" | "denied" | "failed" | "unsigned" | "",
       agentFilter: "",
       fromFilter: "",
       toFilter: "",
@@ -347,6 +409,7 @@ export default function ActivityLog({
             ? exportDraft.resultFilter === "allowed"
             : undefined,
         signed_in: exportDraft.resultFilter === "unsigned" ? false : undefined,
+        failed: exportDraft.resultFilter === "failed" ? true : undefined,
         agent: exportDraft.agentFilter || undefined,
         search: exportDraft.searchFilter.trim() || undefined,
         from: exportDraft.fromFilter || undefined,
@@ -466,6 +529,22 @@ export default function ActivityLog({
             </span>
           )}
 
+          {ipRangeFilter && (
+            <span className="al-token-chip" title={`Filtered to the IP range ${ipRangeFilter}`}>
+              <i className="fa-solid fa-network-wired" aria-hidden="true" />
+              <span className="al-token-chip-label">IP range: {ipRangeFilter}</span>
+              <button
+                type="button"
+                className="al-token-chip-clear"
+                onClick={() => setIpRangeFilter("")}
+                aria-label="Clear the IP range filter"
+                title="Clear the IP range filter"
+              >
+                <i className="fa-solid fa-xmark" aria-hidden="true" />
+              </button>
+            </span>
+          )}
+
           <div className="al-search">
             <i className="fa-solid fa-magnifying-glass" aria-hidden="true" />
             <input
@@ -475,6 +554,26 @@ export default function ActivityLog({
               onChange={(e) => setSearchFilter(e.target.value)}
               aria-label="Search by caller email or reference id"
             />
+          </div>
+
+          <div className="al-chipgroup" role="group" aria-label="View">
+            <button
+              type="button"
+              className="al-chip"
+              aria-pressed={!grouped}
+              onClick={() => setGrouped(false)}
+            >
+              <i className="fa-solid fa-list" aria-hidden="true" /> List
+            </button>
+            <button
+              type="button"
+              className="al-chip"
+              aria-pressed={grouped}
+              onClick={() => setGrouped(true)}
+              title="Fold repeated rejections into one line per environment, client and IP range"
+            >
+              <i className="fa-solid fa-object-group" aria-hidden="true" /> Grouped
+            </button>
           </div>
 
           <div className="al-filterbar-actions">
@@ -555,6 +654,7 @@ export default function ActivityLog({
                     { value: "", label: "All results" },
                     { value: "allowed", label: "Allowed" },
                     { value: "denied", label: "Denied" },
+                    { value: "failed", label: "Failed" },
                     { value: "unsigned", label: "Not signed in" },
                   ] as const
                 ).map((opt) => (
@@ -562,7 +662,7 @@ export default function ActivityLog({
                     key={opt.value || "all"}
                     type="button"
                     className={`al-chip${
-                      opt.value === "denied" || opt.value === "unsigned"
+                      opt.value === "denied" || opt.value === "failed" || opt.value === "unsigned"
                         ? " al-chip-danger"
                         : opt.value === "allowed"
                           ? " al-chip-success"
@@ -572,7 +672,7 @@ export default function ActivityLog({
                     onClick={() =>
                       setFiltersDraft((d) => ({
                         ...d,
-                        resultFilter: opt.value as "allowed" | "denied" | "unsigned" | "",
+                        resultFilter: opt.value as "allowed" | "denied" | "failed" | "unsigned" | "",
                       }))
                     }
                   >
@@ -686,6 +786,7 @@ export default function ActivityLog({
                     { value: "", label: "All results" },
                     { value: "allowed", label: "Allowed" },
                     { value: "denied", label: "Denied" },
+                    { value: "failed", label: "Failed" },
                     { value: "unsigned", label: "Not signed in" },
                   ] as const
                 ).map((opt) => (
@@ -693,7 +794,7 @@ export default function ActivityLog({
                     key={opt.value || "all"}
                     type="button"
                     className={`al-chip${
-                      opt.value === "denied" || opt.value === "unsigned"
+                      opt.value === "denied" || opt.value === "failed" || opt.value === "unsigned"
                         ? " al-chip-danger"
                         : opt.value === "allowed"
                           ? " al-chip-success"
@@ -703,7 +804,7 @@ export default function ActivityLog({
                     onClick={() =>
                       setExportDraft((d) => ({
                         ...d,
-                        resultFilter: opt.value as "allowed" | "denied" | "unsigned" | "",
+                        resultFilter: opt.value as "allowed" | "denied" | "failed" | "unsigned" | "",
                       }))
                     }
                   >
@@ -766,7 +867,7 @@ export default function ActivityLog({
           {/* Rows-per-page, pinned to the end of the same toolbar row —
               search, filters, export and page size all live in one place at
               the top of the card. */}
-          <label className="al-pagesize">
+          <label className="al-pagesize" style={grouped ? { display: "none" } : undefined}>
             Show
             <select
               className="al-pagesize-select"
@@ -784,6 +885,19 @@ export default function ActivityLog({
           </label>
         </div>
 
+        {grouped && (
+          <ActivityGroups
+            load={loadGroups}
+            filtersKey={groupsKey}
+            active={active}
+            refreshKey={refreshKey}
+            onViewCalls={viewGroupCalls}
+            onError={(message) => toast(message, "error")}
+          />
+        )}
+
+        {!grouped && (
+          <>
         <div className="ea-scroll">
           <table className="ea-table al-table">
             <thead>
@@ -896,15 +1010,15 @@ export default function ActivityLog({
                     <td>
                       <span className="al-result" title={codeLabel(row.code)}>
                         <span
-                          className={`al-result-icon ${row.allowed ? "al-result-allow" : "al-result-deny"}`}
+                          className={`al-result-icon ${row.allowed && !row.failed ? "al-result-allow" : "al-result-deny"}`}
                         >
                           <i
-                            className={`fa-solid ${row.allowed ? "fa-check" : "fa-xmark"}`}
+                            className={`fa-solid ${row.allowed && !row.failed ? "fa-check" : "fa-xmark"}`}
                             aria-hidden="true"
                           />
                         </span>
                         <span className="al-result-text">
-                          {row.allowed ? "Allowed" : "Denied"}
+                          {row.allowed ? (row.failed ? "Failed" : "Allowed") : "Denied"}
                           {row.status_code != null && (
                             <span className="al-status">{row.status_code}</span>
                           )}
@@ -995,6 +1109,8 @@ export default function ActivityLog({
               </button>
             </nav>
           </div>
+        )}
+          </>
         )}
       </div>
 
@@ -1136,7 +1252,7 @@ export default function ActivityLog({
                   <dt>Result</dt>
                   <dd>
                     <span className="al-result-text">
-                      {detailRow.allowed ? "Allowed" : "Denied"}
+                      {detailRow.allowed ? (detailRow.failed ? "Failed" : "Allowed") : "Denied"}
                     </span>
                     {detailRow.code ? (
                       <span className="al-status" title={codeLabel(detailRow.code)}>

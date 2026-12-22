@@ -1,0 +1,357 @@
+/* The Activity Log's Grouped view. Shared by the admin console and the portal,
+   so everything is namespaced ag- and built only from the tokens both define. */
+
+.ag-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+}
+
+.ag-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ag-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 14px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.ag-stat-value {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.1;
+}
+
+.ag-stat-label {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.ag-stat-danger .ag-stat-value {
+  color: var(--danger);
+}
+
+.ag-controls {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.ag-control {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ag-control-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.ag-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 0.12s ease,
+    border-color 0.12s ease,
+    color 0.12s ease;
+}
+
+.ag-chip:hover {
+  border-color: var(--accent);
+}
+
+.ag-chip[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.ag-chip-danger[aria-pressed="true"] {
+  background: var(--danger);
+  border-color: var(--danger);
+}
+
+.ag-chip:focus-visible,
+.ag-view:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* The sort control is the app's own AdminSelect; this only pins it to the end
+   of the row and gives it a width that fits its longest option. */
+.ag-sort {
+  margin-left: auto;
+  min-width: 210px;
+}
+
+.ag-hint,
+.ag-note {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.ag-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  transition: opacity 0.15s ease;
+}
+
+.ag-list-loading {
+  opacity: 0.55;
+}
+
+.ag-card {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 14px 16px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.ag-card-never {
+  border-left-color: var(--danger);
+}
+
+.ag-card-main {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+}
+
+.ag-card-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.ag-dim {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ag-dim i {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.ag-dim em {
+  color: var(--text-muted);
+  font-style: normal;
+}
+
+.ag-dim code {
+  font-size: 12px;
+}
+
+.ag-muted {
+  color: var(--text-muted);
+}
+
+.ag-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.ag-flag-danger {
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+  color: var(--danger);
+}
+
+.ag-flag-ok {
+  background: color-mix(in srgb, var(--success) 16%, transparent);
+  color: var(--success);
+}
+
+.ag-reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ag-reason {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.ag-reason b {
+  color: var(--text-primary);
+}
+
+.ag-card-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  flex: 0 0 150px;
+}
+
+.ag-count {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.ag-count strong {
+  font-size: 22px;
+  line-height: 1;
+  color: var(--text-primary);
+}
+
+.ag-count span,
+.ag-seen {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.ag-bar {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.ag-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.ag-card-never .ag-bar span {
+  background: var(--danger);
+}
+
+.ag-view {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  padding: 5px 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ag-view:hover {
+  text-decoration: underline;
+}
+
+.ag-skeleton {
+  height: 84px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  animation: ag-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes ag-pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+
+.ag-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 40px 16px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.ag-empty i {
+  font-size: 26px;
+  color: var(--success);
+}
+
+.ag-empty strong {
+  color: var(--text-primary);
+}
+
+@media (max-width: 720px) {
+  .ag-stats {
+    grid-template-columns: 1fr;
+  }
+
+  .ag-card {
+    flex-direction: column;
+  }
+
+  .ag-card-side {
+    flex-basis: auto;
+    align-items: flex-start;
+  }
+
+  .ag-sort {
+    margin-left: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ag-skeleton {
+    animation: none;
+  }
+}

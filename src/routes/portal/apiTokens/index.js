@@ -1,4 +1,6 @@
-import { Tokens, TokenPermissions } from "../../../controllers";
+import { Tokens, TokenPermissions, McpTokens } from "../../../controllers";
+import { getMcpTokenLifetimes } from "../../../utils/mcpTokenSettings";
+import { buildSessionDetails } from "../../../utils/sessionDetails";
 import { catalog } from "../../../utils/tokenPermissionCatalog";
 import {
   isEnvironmentInScope,
@@ -139,6 +141,28 @@ export const portalApiTokensRoute = (fastify, opts, done) => {
         // is stored right now, and the cached copy exists for the request-path
         // gate, not for a screen someone is about to change.
         return ok(reply, await TokenPermissions.GetMatrix(req.params.id));
+      } catch (err) {
+        return fail(reply, err);
+      }
+    },
+  );
+
+  // GET /portal/api-tokens/:id/sessions
+  // What is known about this token's sign-ins: access and refresh token
+  // lifetimes, rotations, last use and why one ended. Read-only metadata, never
+  // a token; scoped like every other route here, so a token outside the
+  // caller's environments is a 404 and not a hint that it exists.
+  fastify.get(
+    "/:id/sessions",
+    { ...IdParamSchema, preHandler: canRead },
+    async (req, reply) => {
+      try {
+        const record = await scopedToken(req.portalUser, req.params.id);
+        const [rows, lifetimes] = await Promise.all([
+          McpTokens.GetSessions(record.id),
+          getMcpTokenLifetimes(record.env_id),
+        ]);
+        return ok(reply, buildSessionDetails({ record, rows, lifetimes }));
       } catch (err) {
         return fail(reply, err);
       }

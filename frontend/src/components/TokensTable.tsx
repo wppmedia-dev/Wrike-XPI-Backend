@@ -271,6 +271,13 @@ export interface TokensTableProps {
    */
   onActivityLogs?: (token: AdminToken) => void;
   /**
+   * Opens the sign-in details popup (components/TokenSessions.tsx): the access
+   * and refresh token lifetimes, rotations, last use and why a sign-in ended.
+   * Optional like onActivityLogs: a caller with nothing to show leaves it out
+   * and the row menu simply has no such item.
+   */
+  onSessions?: (token: AdminToken) => void;
+  /**
    * An environment the admin arrived here asking about, sent by the
    * Environments table's "View tokens" action. Applied to the environment
    * filter; a fresh object per click is what makes clicking the same
@@ -301,6 +308,7 @@ export function TokensTable({
   onPermissions,
   onToggleStatus,
   onActivityLogs,
+  onSessions,
   envScope = null,
   onClearEnvScope,
   onDelete,
@@ -513,6 +521,15 @@ export function TokensTable({
                 icon: "fa-solid fa-shield-halved",
                 onSelect: () => onPermissions(token),
               },
+              ...(onSessions
+                ? [
+                    {
+                      label: "Sign-in details",
+                      icon: "fa-solid fa-id-card-clip",
+                      onSelect: () => onSessions(token),
+                    },
+                  ]
+                : []),
               ...(onActivityLogs
                 ? [
                     {
@@ -559,7 +576,7 @@ export function TokensTable({
         ),
       },
     ],
-    [onPermissions, onToggleStatus, onActivityLogs, onDelete],
+    [onPermissions, onToggleStatus, onActivityLogs, onSessions, onDelete],
   );
 
   /**

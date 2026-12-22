@@ -210,6 +210,9 @@ const runRouteChecks = async () => {
       // against the paths as written in the source.
       "GET /api/v1/portal/api-tokens",
       "GET /api/v1/portal/api-tokens/:id/permissions",
+      // Read-only sign-in details (lifetimes, rotations, last use); scoped and
+      // guarded like the permissions read beside it.
+      "GET /api/v1/portal/api-tokens/:id/sessions",
       "GET /api/v1/portal/api-tokens/catalog",
       "PUT /api/v1/portal/api-tokens/:id/permissions",
       "PUT /api/v1/portal/api-tokens/:id/status",

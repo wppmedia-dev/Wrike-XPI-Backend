@@ -7,6 +7,7 @@ const {
 const { createMcpServer } = require("../mcp/index.js");
 const { resolveAuthWithReason } = require("../mcp/tools/auth.js");
 const { environmentFromUrl } = require("../utils/preAuthActivity.js");
+const { Tokens } = require("../controllers");
 const {
   evaluateAccess,
   clientIp,
@@ -119,7 +120,7 @@ module.exports = async function (fastify, opts) {
    * (the onSend hook would otherwise find nothing: "No response payload
    * captured").
    */
-  const rejectUnsigned = async (req, reply, resourceMetadataUrl, recordActivity, { code, reason }) => {
+  const rejectUnsigned = async (req, reply, resourceMetadataUrl, recordActivity, { code, reason, tokenId }) => {
     const reference = referenceOnce(req);
     const description =
       REJECTION_DESCRIPTION[reason] || REJECTION_DESCRIPTION.invalid_token;
@@ -128,10 +129,20 @@ module.exports = async function (fastify, opts) {
       error_description: description,
       reference,
     };
-    const env = await environmentFromUrl(req.params?.environmentId);
+    // A refused token whose signature verified (expired, revoked, wrong type)
+    // still says whose it was: the row then carries that token, its
+    // environment and its owner's email instead of "Unresolved". The
+    // environment of the token wins over the one in the URL, which is only
+    // where the caller aimed. A token that was not ours identifies nobody.
+    const who = tokenId ? await Tokens.GetIdentity(tokenId) : null;
+    const env = who?.envId
+      ? { envId: who.envId, environmentName: who.environmentName }
+      : await environmentFromUrl(req.params?.environmentId);
     recordActivity({
       envId: env.envId,
       environmentName: env.environmentName,
+      actorEmail: who?.email,
+      tokenId: who?.tokenId,
       allowed: false,
       code,
       reason,
@@ -230,11 +241,16 @@ module.exports = async function (fastify, opts) {
       });
     }
 
-    const { auth, reason: rejectionReason } = await resolveAuthWithReason(token);
+    const {
+      auth,
+      reason: rejectionReason,
+      tokenId: rejectedTokenId,
+    } = await resolveAuthWithReason(token);
     if (!auth) {
       return rejectUnsigned(req, reply, resourceMetadataUrl, recordActivity, {
         code: "TOKEN_INVALID",
         reason: rejectionReason,
+        tokenId: rejectedTokenId,
       });
     }
 
@@ -363,7 +379,11 @@ module.exports = async function (fastify, opts) {
           // agent was given in the FORBIDDEN result. A request that failed
           // before any tool ran stores its own, which is the one its caller
           // was shown.
-          referenceId: refusal?.reference || failureReference || null,
+          referenceId:
+            refusal?.reference ||
+            failureReference ||
+            toolCalls.find((call) => call.failure)?.failure?.reference ||
+            null,
           // A tool that was allowed but failed: the row says so instead of
           // keeping the 200 it was written with.
           failure: toolCalls.find((call) => call.failure)?.failure || null,
