@@ -1,4 +1,4 @@
-import { WrikeCredentials } from "../controllers";
+import { WrikeCredentials, Tokens } from "../controllers";
 import { log as logActivity } from "./activityLog";
 import { captureRequest, buildResponseSnapshot } from "./capture";
 import { clientIp } from "./environmentAccess";
@@ -101,12 +101,24 @@ export const logOAuthStep = ({
     const resource = String(req.raw?.url || req.url || "/oauth").split("?")[0];
     const ip = clientIp(req);
 
+    // Read now: /oauth/token sets it on the request before the access check, so
+    // it is there for a refusal by the allow list as well as for a success.
+    const callerEmail = req.callerEmail || null;
+
     (async () => {
-      const env = await environmentFromUrl(environmentId);
+      // When the step is about a known token (a refresh, a sign-out, a
+      // sign-in that just minted one) the token says which environment and
+      // whose it is; that is better than the URL, which is only where the
+      // caller aimed, and it is what lets an environment's owner see the row.
+      const who = tokenId ? await Tokens.GetIdentity(tokenId) : null;
+      const env = who?.envId
+        ? { envId: who.envId, environmentName: who.environmentName }
+        : await environmentFromUrl(environmentId);
       logActivity({
         envId: env.envId || null,
         environmentName: env.environmentName || null,
-        tokenId: tokenId || null,
+        tokenId: who?.tokenId || null,
+        actorEmail: callerEmail || who?.email || null,
         surface: "mcp",
         action: step,
         resource: resource.slice(0, 255),

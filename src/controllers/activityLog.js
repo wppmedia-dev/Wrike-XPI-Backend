@@ -9,6 +9,7 @@ import {
   OAUTH_CATEGORY,
   isFullReference,
 } from "../utils/notSignedIn";
+import { ipRangeOf, ipRangeLikePatterns } from "../utils/ipRange";
 import { buildResponseSnapshot } from "../utils/capture";
 
 const { Op } = models.Sequelize;
@@ -20,14 +21,23 @@ const { Op } = models.Sequelize;
  * time as new clients show up — a stored value would go stale the moment a
  * pattern changes, while a derived one is always read with today's rules.
  */
+const isSignedIn = (row) =>
+  !NOT_SIGNED_IN_CODES.includes(row.code) &&
+  !(row.category === OAUTH_CATEGORY && row.allowed === false);
+
+const isFailed = (row) => row.allowed === true && (row.status_code ?? 0) >= 400;
+
 const withAgent = (row) => ({
   ...row,
   client: agentIdentityOf(row).label,
   // The name the client gave in its `initialize` call (e.g. McpToolsListClient),
   // for the row details. Null when the request was not an initialize.
   client_info_name: clientInfoNameOf(row),
-  // False for a call refused before any sign-in was proven.
-  signed_in: !NOT_SIGNED_IN_CODES.includes(row.code),
+  // False for a call refused before any sign-in was proven, and for a
+  // sign-in step (under /oauth) that did not complete.
+  signed_in: isSignedIn(row),
+  // Permitted, but the tool or request then failed (an error status).
+  failed: isFailed(row),
 });
 
 /**
@@ -184,11 +194,45 @@ const withOAuthClient = (where, clientId) => {
  */
 const withSignedIn = (where, signedIn) => {
   if (signedIn === undefined || signedIn === null) return;
+  // Not signed in = refused for lack of a valid token, or a sign-in step that
+  // did not complete (an /oauth row that was refused).
+  const notSignedIn = {
+    [Op.or]: [
+      { code: { [Op.in]: NOT_SIGNED_IN_CODES } },
+      { [Op.and]: [{ category: OAUTH_CATEGORY }, { allowed: false }] },
+    ],
+  };
   where[Op.and] = [
     ...(where[Op.and] || []),
-    signedIn
-      ? { [Op.or]: [{ code: null }, { code: { [Op.notIn]: NOT_SIGNED_IN_CODES } }] }
-      : { code: { [Op.in]: NOT_SIGNED_IN_CODES } },
+    signedIn ? { [Op.not]: notSignedIn } : notSignedIn,
+  ];
+};
+
+/**
+ * Keep only calls from one IPv4 /24 (what a group's "IP range" names). Any
+ * other value is ignored rather than turned into a wrong match: see
+ * ipRangeLikePatterns for why IPv6 cannot be filtered this way.
+ */
+const withIpRange = (where, ipRange) => {
+  const patterns = ipRangeLikePatterns(ipRange);
+  if (!patterns) return;
+  where[Op.and] = [
+    ...(where[Op.and] || []),
+    { [Op.or]: patterns.map((pattern) => ({ ip: { [Op.like]: pattern } })) },
+  ];
+};
+
+/**
+ * "Failed": the call was permitted but then failed, so it is allowed and has an
+ * error status (a tool that errored, a Wrike error). Without this such rows only
+ * show up under Allowed.
+ */
+const withFailed = (where, failed) => {
+  if (!failed) return;
+  where[Op.and] = [
+    ...(where[Op.and] || []),
+    { allowed: true },
+    { status_code: { [Op.gte]: 400 } },
   ];
 };
 
@@ -256,7 +300,8 @@ export const FindPreAuthByReference = async (reference) => {
     created_at: plain.created_at,
     client: agentIdentityOf(plain).label,
     client_info_name: null,
-    signed_in: !NOT_SIGNED_IN_CODES.includes(plain.code),
+    signed_in: isSignedIn(plain),
+    failed: false,
   };
 };
 
@@ -272,6 +317,8 @@ export const List = async ({
   surface,
   allowed,
   signedIn,
+  failed,
+  ipRange,
   agent,
   from,
   to,
@@ -301,6 +348,8 @@ export const List = async ({
   if (surface) where.surface = surface;
   if (allowed !== undefined && allowed !== null) where.allowed = allowed;
   withSignedIn(where, signedIn);
+  withFailed(where, failed);
+  withIpRange(where, ipRange);
   if (from || to) where.created_at = createdAtRange(from, to);
   // Derived from the stored User-Agent header, not its own column — see
   // src/utils/agentIdentity.js for why (no MCP client-info handshake is
@@ -351,6 +400,8 @@ export const ExportRows = async ({
   surface,
   allowed,
   signedIn,
+  failed,
+  ipRange,
   agent,
   from,
   to,
@@ -370,6 +421,8 @@ export const ExportRows = async ({
   if (surface) where.surface = surface;
   if (allowed !== undefined && allowed !== null) where.allowed = allowed;
   withSignedIn(where, signedIn);
+  withFailed(where, failed);
+  withIpRange(where, ipRange);
   if (from || to) where.created_at = createdAtRange(from, to);
   if (agent) {
     const clause = agentFilterClause(agent, { Op });
@@ -384,6 +437,193 @@ export const ExportRows = async ({
   });
 
   return rows.map((r) => withAgent(r.get({ plain: true })));
+};
+
+/**
+ * Repeated rejections, grouped.
+ *
+ * One misconfigured connector shows up as hundreds of identical rows, which is
+ * the opposite of useful on a page meant for spotting problems. This folds the
+ * rejected calls (no token, a refused token, a sign-in step that did not
+ * complete) into one line per environment, client and IP range, and says
+ * whether anything from that same place EVER signed in: a group that is only
+ * rejected is a connector that is broken, not one that is merely retrying.
+ *
+ * "Client" is derived from the User-Agent in JavaScript (the labels are code,
+ * see src/utils/agentIdentity.js), and "IP range" from the address
+ * (src/utils/ipRange.js), so the database does the heavy part, one aggregate
+ * over the raw dimensions, and the roll-up to whichever dimensions were asked
+ * for happens here. The agent cannot be a key: an unsigned call has none.
+ *
+ * Only the MCP surface: that is where a call can fail before it is known who
+ * is calling. Scoped exactly like the list (the route narrows envId first), so
+ * an environment owner only ever groups their own environments' calls.
+ */
+export const GROUP_DIMENSIONS = ["environment", "client", "ip_range", "reason"];
+const GROUP_SCAN_MAX = 5000;
+const UA_SQL = `("ApiActivityLogs"."request_payload"#>>'{headers,user-agent}')`;
+
+export const Groups = async ({
+  envId,
+  tokenId,
+  oauthClientId,
+  search,
+  agent,
+  from,
+  to,
+  groupBy = ["environment", "client", "ip_range"],
+} = {}) => {
+  const dims = GROUP_DIMENSIONS.filter((d) => groupBy.includes(d));
+  if (!dims.length) dims.push("environment", "client", "ip_range");
+
+  const base = {};
+  if (envId) base.env_id = envId;
+  if (tokenId) base.token_id = tokenId;
+  withOAuthClient(base, oauthClientId);
+  if (search) {
+    const term = `%${String(search).trim().toLowerCase()}%`;
+    base[Op.or] = [
+      { actor_email: { [Op.iLike]: term } },
+      { reference_id: { [Op.iLike]: term } },
+      { reason: { [Op.iLike]: term } },
+    ];
+  }
+  base.surface = "mcp";
+  if (from || to) base.created_at = createdAtRange(from, to);
+  if (agent) {
+    const clause = agentFilterClause(agent, { Op });
+    if (clause) base[Op.and] = [...(base[Op.and] || []), clause];
+  }
+
+  const rejectedWhere = { ...base };
+  withSignedIn(rejectedWhere, false);
+
+  // What counts as "signed in" from the same place: permitted calls that did
+  // not fail, from anything that is not itself a refusal.
+  const signedInWhere = { ...base, allowed: true };
+  withSignedIn(signedInWhere, true);
+  signedInWhere[Op.and] = [
+    ...(signedInWhere[Op.and] || []),
+    { [Op.or]: [{ status_code: null }, { status_code: { [Op.lt]: 400 } }] },
+  ];
+
+  const { fn, col, literal } = models.sequelize;
+  const ua = literal(UA_SQL);
+
+  const [rejectedRows, signedInRows] = await Promise.all([
+    models.ApiActivityLogs.findAll({
+      attributes: [
+        "env_id",
+        "environment_name",
+        "ip",
+        [ua, "ua"],
+        "reason",
+        [fn("COUNT", col("id")), "n"],
+        [fn("MIN", col("created_at")), "first_seen"],
+        [fn("MAX", col("created_at")), "last_seen"],
+        [fn("MAX", col("reference_id")), "sample_reference"],
+      ],
+      where: rejectedWhere,
+      group: ["env_id", "environment_name", "ip", ua, "reason"],
+      order: [[literal("n"), "DESC"]],
+      limit: GROUP_SCAN_MAX,
+      raw: true,
+    }),
+    models.ApiActivityLogs.findAll({
+      attributes: [
+        "env_id",
+        "ip",
+        [ua, "ua"],
+        [fn("COUNT", col("id")), "n"],
+      ],
+      where: signedInWhere,
+      group: ["env_id", "ip", ua],
+      limit: GROUP_SCAN_MAX * 4,
+      raw: true,
+    }),
+  ]);
+
+  const clientOf = (uaText) =>
+    agentIdentityOf({ request_payload: { headers: { "user-agent": uaText } } })
+      .label;
+
+  // The key a call falls under, for the dimensions that were asked for. The
+  // reason is not part of the "did anything sign in" key: a call that signed in
+  // has no refusal reason to match on.
+  const keyOf = (row, { withReason }) =>
+    [
+      dims.includes("environment") ? row.env_id || "" : "",
+      dims.includes("client") ? clientOf(row.ua) : "",
+      dims.includes("ip_range") ? ipRangeOf(row.ip) : "",
+      withReason && dims.includes("reason") ? row.reason || "" : "",
+    ].join("\u0001");
+
+  const signedIn = new Map();
+  for (const row of signedInRows) {
+    const key = keyOf(row, { withReason: false });
+    signedIn.set(key, (signedIn.get(key) || 0) + Number(row.n));
+  }
+
+  const groups = new Map();
+  for (const row of rejectedRows) {
+    const key = keyOf(row, { withReason: true });
+    const n = Number(row.n);
+    let g = groups.get(key);
+    if (!g) {
+      g = {
+        environment_id: dims.includes("environment") ? row.env_id || null : null,
+        environment_name: dims.includes("environment")
+          ? row.environment_name || null
+          : null,
+        client: dims.includes("client") ? clientOf(row.ua) : null,
+        ip_range: dims.includes("ip_range") ? ipRangeOf(row.ip) : null,
+        reason: dims.includes("reason") ? row.reason || null : null,
+        rejected: 0,
+        reasons: {},
+        first_seen: row.first_seen,
+        last_seen: row.last_seen,
+        sample_reference: row.sample_reference || null,
+        _signedInKey: keyOf(row, { withReason: false }),
+        _ips: new Set(),
+      };
+      groups.set(key, g);
+    }
+    g.rejected += n;
+    const reason = row.reason || "unspecified";
+    g.reasons[reason] = (g.reasons[reason] || 0) + n;
+    if (new Date(row.first_seen) < new Date(g.first_seen)) g.first_seen = row.first_seen;
+    if (new Date(row.last_seen) > new Date(g.last_seen)) {
+      g.last_seen = row.last_seen;
+      g.sample_reference = row.sample_reference || g.sample_reference;
+    }
+    if (row.ip) g._ips.add(row.ip);
+  }
+
+  const list = [...groups.values()].map(({ _signedInKey, _ips, ...g }) => {
+    const ok = signedIn.get(_signedInKey) || 0;
+    return {
+      ...g,
+      signed_in: ok,
+      // Rejected from this place and never once signed in from it: a broken
+      // connector, not a retry.
+      never_signed_in: ok === 0,
+      distinct_ips: _ips.size,
+    };
+  });
+
+  list.sort((a, b) => b.rejected - a.rejected);
+
+  return {
+    group_by: dims,
+    groups: list,
+    totals: {
+      groups: list.length,
+      rejected: list.reduce((sum, g) => sum + g.rejected, 0),
+      never_signed_in_groups: list.filter((g) => g.never_signed_in).length,
+    },
+    // The scan is capped: say so, rather than present a partial picture as whole.
+    truncated: rejectedRows.length >= GROUP_SCAN_MAX,
+  };
 };
 
 /** Quick counts for the console's summary strip. */

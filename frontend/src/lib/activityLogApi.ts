@@ -51,6 +51,8 @@ export interface ActivityRow {
   client_info_name: string | null;
   /** False for a call refused before any sign-in was proven. */
   signed_in: boolean;
+  /** Permitted, but the tool or request then failed (an error status). */
+  failed: boolean;
   request_payload: unknown;
   response_payload: unknown;
   created_at: string;
@@ -89,6 +91,13 @@ export interface ActivityFilters {
   /** false = only calls refused before any sign-in (no token, or a token that
       was refused). */
   signed_in?: boolean;
+  /** true = calls that were permitted but then failed (an error status). */
+  failed?: boolean;
+  /** One IPv4 /24 as a group names it ("203.0.113.0/24") — what "View calls"
+      on a group applies. IPv6 ranges are not filterable and are ignored. */
+  ip_range?: string;
+  /** Comma-separated GroupDimensions; only the /groups route reads it. */
+  group_by?: string;
   /** The client key from AGENT_OPTIONS (src/utils/agentIdentity.js) — e.g.
       "claude", "copilot", "vscode", "other", "unknown". */
   agent?: string;
@@ -134,6 +143,9 @@ const qs = (filters: ActivityFilters): string => {
   if (filters.surface) params.set("surface", filters.surface);
   if (filters.allowed !== undefined) params.set("allowed", String(filters.allowed));
   if (filters.signed_in !== undefined) params.set("signed_in", String(filters.signed_in));
+  if (filters.failed) params.set("failed", "true");
+  if (filters.ip_range) params.set("ip_range", filters.ip_range);
+  if (filters.group_by) params.set("group_by", filters.group_by);
   if (filters.agent) params.set("agent", filters.agent);
   if (filters.from) params.set("from", dayBoundary(filters.from, false));
   if (filters.to) params.set("to", dayBoundary(filters.to, true));
@@ -160,6 +172,46 @@ export const getActivitySummary = (
 
 export const listActivity = (filters: ActivityFilters = {}) =>
   request<ActivityList>(`${qs(filters)}`);
+
+/* ── Grouped view ───────────────────────────────────────────────────────
+   Mirrors GET /api/v1/admin/activity/groups (ActivityLog.Groups). */
+
+/** What repeated rejections can be folded by. */
+export type GroupDimension = "environment" | "client" | "ip_range" | "reason";
+
+export interface ActivityGroup {
+  /** null when that dimension was not grouped by. */
+  environment_id: string | null;
+  environment_name: string | null;
+  client: string | null;
+  /** "203.0.113.0/24", "2001:db8:0:1::/64" or "unknown". */
+  ip_range: string | null;
+  reason: string | null;
+  /** Calls refused before sign-in, in this group. */
+  rejected: number;
+  /** Calls that DID sign in from the same place. */
+  signed_in: number;
+  /** Rejected from here and never once signed in: a broken connector, not a retry. */
+  never_signed_in: boolean;
+  /** Reason -> how many of the rejected calls had it. */
+  reasons: Record<string, number>;
+  distinct_ips: number;
+  first_seen: string;
+  last_seen: string;
+  /** One reference from the group, to open a real call. */
+  sample_reference: string | null;
+}
+
+export interface ActivityGroups {
+  group_by: GroupDimension[];
+  groups: ActivityGroup[];
+  totals: { groups: number; rejected: number; never_signed_in_groups: number };
+  /** The scan hit its cap: the groups shown are the biggest, not all of them. */
+  truncated: boolean;
+}
+
+export const listActivityGroups = (filters: ActivityFilters = {}) =>
+  request<ActivityGroups>(`/groups${qs(filters)}`);
 
 /**
  * GET /api/v1/admin/activity/export — same filters as the list, minus

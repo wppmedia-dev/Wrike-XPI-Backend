@@ -13,10 +13,21 @@ import { REFRESH_REUSE_GRACE_SECONDS } from "../utils/mcpTokenPolicy";
  * a caller cannot tell an unknown token from an expired, spent or revoked one.
  */
 
-const invalidGrant = () => ({
+/**
+ * The caller always gets the same message (an unknown token must look like an
+ * expired one). `reason` and `tokenId` are for the activity log only:
+ *
+ *   not_found   no such refresh token
+ *   expired     the refresh token's lifetime has passed
+ *   revoked     its sign-in was switched off (sign-out, admin)
+ *   reused      it was presented again after use: the sign-in is now revoked
+ */
+const invalidGrant = (reason = "not_found", tokenId = null) => ({
   statusCode: 400,
   code: "invalid_grant",
   message: "Refresh token is invalid or expired",
+  reason,
+  tokenId,
 });
 
 const expiryFrom = (now, ttlSeconds) =>
@@ -103,7 +114,8 @@ export const Rotate = async ({
   refreshTtlSeconds,
   lifetimesFor,
 }) => {
-  if (typeof refreshToken !== "string" || !refreshToken) throw invalidGrant();
+  if (typeof refreshToken !== "string" || !refreshToken)
+    throw invalidGrant("not_found");
 
   const tokenHash = crypto.hashRefreshToken(refreshToken);
   const now = new Date();
@@ -114,14 +126,25 @@ export const Rotate = async ({
       transaction,
       lock: transaction.LOCK.UPDATE,
     });
-    if (!row) return { invalid: true };
+    if (!row) return { invalid: true, reason: "not_found" };
 
     const family = await models.McpTokenFamilies.findByPk(row.family_id, {
       transaction,
       lock: transaction.LOCK.UPDATE,
     });
-    if (!family || family.revoked_at) return { invalid: true };
-    if (row.expires_at <= now) return { invalid: true };
+    if (!family) return { invalid: true, reason: "not_found" };
+    const familyTokenId = family.token_id;
+    if (family.revoked_at) {
+      return {
+        invalid: true,
+        tokenId: familyTokenId,
+        reason:
+          family.revoked_reason === "refresh_token_reuse" ? "reused" : "revoked",
+      };
+    }
+    if (row.expires_at <= now) {
+      return { invalid: true, tokenId: familyTokenId, reason: "expired" };
+    }
 
     if (row.used_at) {
       const sinceUse = (now.getTime() - row.used_at.getTime()) / 1000;
@@ -130,7 +153,7 @@ export const Rotate = async ({
           { revoked_at: now, revoked_reason: "refresh_token_reuse" },
           { transaction },
         );
-        return { invalid: true };
+        return { invalid: true, tokenId: familyTokenId, reason: "reused" };
       }
     } else {
       await row.update({ used_at: now }, { transaction });
@@ -187,8 +210,25 @@ export const Rotate = async ({
     };
   });
 
-  if (outcome.invalid) throw invalidGrant();
+  if (outcome.invalid) throw invalidGrant(outcome.reason, outcome.tokenId);
   return outcome;
+};
+
+/**
+ * The token a refresh token belongs to, read without changing anything, so a
+ * sign-out (/oauth/revoke) can be attributed. Null when it is unknown.
+ */
+export const FindTokenIdByRefreshToken = async (refreshToken) => {
+  if (typeof refreshToken !== "string" || !refreshToken) return null;
+  const row = await models.McpRefreshTokens.findOne({
+    attributes: ["family_id"],
+    where: { token_hash: crypto.hashRefreshToken(refreshToken) },
+  });
+  if (!row) return null;
+  const family = await models.McpTokenFamilies.findByPk(row.family_id, {
+    attributes: ["token_id"],
+  });
+  return family?.token_id || null;
 };
 
 /** Whether a family may still be used. False for unknown and revoked ones. */

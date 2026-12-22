@@ -3,7 +3,7 @@ import { ActivityLog } from "../../../controllers";
 import { retentionDays } from "../../../utils/activityLog";
 import { toCsv } from "../../../utils/csv";
 import { ACTIVITY_CSV_COLUMNS, toCsvRow } from "../../../utils/activityCsv";
-import { ListSchema, SummarySchema, ExportSchema } from "./schema";
+import { ListSchema, SummarySchema, ExportSchema, GroupsSchema } from "./schema";
 
 /**
  * Read-only admin API over the API/MCP call activity log
@@ -48,6 +48,25 @@ export const adminActivityRoute = (fastify, opts, done) => {
     },
   );
 
+  // Repeated rejections folded into one line per environment / client / IP range.
+  fastify.get("/groups", { ...GroupsSchema, ...guard }, async (req, reply) => {
+    try {
+      const data = await ActivityLog.Groups({
+        envId: req.query.env_id,
+        tokenId: req.query.token_id,
+        oauthClientId: req.query.oauth_client_id,
+        search: req.query.search,
+        agent: req.query.agent,
+        from: req.query.from,
+        to: req.query.to,
+        groupBy: req.query.group_by ? req.query.group_by.split(",") : undefined,
+      });
+      return reply.code(200).send({ success: true, data });
+    } catch (err) {
+      return fail(reply, err);
+    }
+  });
+
   fastify.get("/", { ...ListSchema, ...guard }, async (req, reply) => {
     try {
       const {
@@ -58,6 +77,8 @@ export const adminActivityRoute = (fastify, opts, done) => {
         surface,
         allowed,
         signed_in,
+        failed,
+        ip_range,
         agent,
         from,
         to,
@@ -74,6 +95,8 @@ export const adminActivityRoute = (fastify, opts, done) => {
         surface,
         allowed: allowed === undefined ? undefined : allowed === "true",
         signedIn: signed_in === undefined ? undefined : signed_in === "true",
+        failed: failed === "true",
+        ipRange: ip_range,
         agent,
         from,
         to,
@@ -103,6 +126,8 @@ export const adminActivityRoute = (fastify, opts, done) => {
           surface,
           allowed,
           signed_in,
+          failed,
+          ip_range,
           agent,
           from,
           to,
@@ -117,6 +142,8 @@ export const adminActivityRoute = (fastify, opts, done) => {
           surface,
           allowed: allowed === undefined ? undefined : allowed === "true",
           signedIn: signed_in === undefined ? undefined : signed_in === "true",
+        failed: failed === "true",
+        ipRange: ip_range,
           agent,
           from,
           to,
