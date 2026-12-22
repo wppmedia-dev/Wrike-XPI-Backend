@@ -10,6 +10,7 @@ import { getPortalToken } from "../lib/portalAuthApi";
 import {
   getPortalTokenCatalog,
   getPortalTokenPermissions,
+  getPortalTokenSessions,
   listPortalApiTokens,
   savePortalTokenPermissions,
   setPortalTokenStatus,
@@ -19,6 +20,7 @@ import type { AdminToken, TokenListQuery } from "../lib/tokenPermissionsApi";
 import { PageHeader } from "../components/ui/PageHeader";
 import { PORTAL_HELP } from "../lib/pageHelp";
 import TokenPermissions, { type TokenPermissionsApi } from "./TokenPermissions";
+import TokenSessions from "../components/TokenSessions";
 
 /* The portal's API Tokens page.
  *
@@ -169,6 +171,15 @@ export default function PortalApiTokensPage({
   const tokenLabel = (row: AdminToken) =>
     [row.environment_name, row.account_id].filter(Boolean).join(" · ") || row.id;
 
+  // Sign-in details: read-only, so it needs nothing beyond the read grant the
+  // page itself already requires.
+  const [sessionsTokenId, setSessionsTokenId] = useState<string | null>(null);
+  const [sessionsLabel, setSessionsLabel] = useState("");
+  const openSessions = (row: AdminToken) => {
+    setSessionsTokenId(row.id);
+    setSessionsLabel(tokenLabel(row));
+  };
+
   const openPermissions = (row: AdminToken) => {
     setPermsTokenId(row.id);
     setPermsLabel(tokenLabel(row));
@@ -244,6 +255,7 @@ export default function PortalApiTokensPage({
             total={total}
             onSearch={searchTokens}
             onPermissions={openPermissions}
+            onSessions={openSessions}
             // Undefined without the update grant, which is what turns the
             // Status column into a badge: the table draws the switch it is
             // given a writer for, and nothing else. There is no onDelete here
@@ -255,6 +267,21 @@ export default function PortalApiTokensPage({
           />
         </div>
       </div>
+
+      {/* ════════════ TOKEN: SIGN-IN DETAILS ════════════ */}
+      <TokenSessions
+        tokenId={sessionsTokenId}
+        tokenLabel={sessionsLabel}
+        open={!!sessionsTokenId}
+        onClose={() => setSessionsTokenId(null)}
+        load={(id) => {
+          const token = getPortalToken();
+          return token
+            ? getPortalTokenSessions(token, id)
+            : Promise.reject(new Error("Your session has ended. Sign in again."));
+        }}
+        onError={(message) => toast(message, "error")}
+      />
 
       {/* ════════════ TOKEN: MODULE PERMISSIONS ════════════ */}
       <TokenPermissions

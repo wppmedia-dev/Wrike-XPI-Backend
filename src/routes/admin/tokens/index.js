@@ -2,6 +2,8 @@ import { verifyAdminJWT } from "../../../middlewares/adminAuth";
 import { Tokens, TokenPermissions, McpTokens } from "../../../controllers";
 import { catalog } from "../../../utils/tokenPermissionCatalog";
 import { parseTokenFilters } from "../../../utils/tokenFilters";
+import { getMcpTokenLifetimes } from "../../../utils/mcpTokenSettings";
+import { buildSessionDetails } from "../../../utils/sessionDetails";
 
 import {
   IdParamSchema,
@@ -80,6 +82,28 @@ export const adminTokensRoute = (fastify, opts, done) => {
         if (!record) throw { statusCode: 404, message: "Token not found." };
 
         return ok(reply, await TokenPermissions.GetMatrix(req.params.id));
+      } catch (err) {
+        return fail(reply, err);
+      }
+    },
+  );
+
+  // GET /admin/tokens/:id/sessions: what is known about this token's sign-ins
+  // (access and refresh token lifetimes, rotations, last use, why one ended).
+  // Metadata only: never a token, never anything that could open one.
+  fastify.get(
+    "/:id/sessions",
+    { ...IdParamSchema, ...guard },
+    async (req, reply) => {
+      try {
+        const record = await Tokens.GetRecord(req.params.id);
+        if (!record) throw { statusCode: 404, message: "Token not found." };
+
+        const [rows, lifetimes] = await Promise.all([
+          McpTokens.GetSessions(record.id),
+          getMcpTokenLifetimes(record.env_id),
+        ]);
+        return ok(reply, buildSessionDetails({ record, rows, lifetimes }));
       } catch (err) {
         return fail(reply, err);
       }

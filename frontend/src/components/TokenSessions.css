@@ -1,0 +1,230 @@
+/* The Sessions page's "Sign-in details" popup. Shell comes from the permissions
+   popup (tkp-*); everything here is namespaced tks- and built only from tokens
+   both consoles define. */
+
+.tks-modal {
+  max-width: 760px;
+}
+
+.tks-muted {
+  color: var(--text-muted);
+}
+
+.tks-summary,
+.tks-foot {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.tks-foot {
+  margin: 12px 0 0;
+}
+
+.tks-row {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 10px;
+  padding: 4px 0;
+  font-size: 13px;
+}
+
+.tks-row dt {
+  color: var(--text-muted);
+}
+
+.tks-row dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-primary);
+}
+
+.tks-id {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tks-id code {
+  font-size: 12px;
+}
+
+.tks-session {
+  margin-bottom: 14px;
+  padding: 14px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.tks-session-old {
+  opacity: 0.82;
+}
+
+.tks-session-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  margin-bottom: 10px;
+}
+
+.tks-session-title {
+  font-weight: 700;
+  font-size: 13.5px;
+  color: var(--text-primary);
+}
+
+.tks-session-when {
+  margin-left: auto;
+  font-size: 12px;
+}
+
+.tks-status,
+.tks-pill {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.tks-status-active,
+.tks-pill-valid {
+  background: color-mix(in srgb, var(--success) 16%, transparent);
+  color: var(--success);
+}
+
+.tks-status-expired,
+.tks-pill-expired {
+  background: color-mix(in srgb, var(--warning) 20%, transparent);
+  color: var(--warning);
+}
+
+.tks-status-revoked,
+.tks-pill-revoked,
+.tks-pill-invalid {
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+  color: var(--danger);
+}
+
+.tks-advice {
+  display: flex;
+  gap: 9px;
+  margin: 0 0 12px;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.tks-advice i {
+  margin-top: 2px;
+}
+
+.tks-advice-ok {
+  background: color-mix(in srgb, var(--success) 10%, transparent);
+  color: var(--text-primary);
+}
+
+.tks-advice-ok i {
+  color: var(--success);
+}
+
+.tks-advice-warn,
+.tks-advice-bad {
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--text-primary);
+  margin-top: 12px;
+}
+
+.tks-advice-bad i,
+.tks-advice-warn i {
+  color: var(--danger);
+}
+
+.tks-cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.tks-col {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+}
+
+.tks-col h4 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.tks-col dl {
+  margin: 0;
+}
+
+.tks-col .tks-row {
+  grid-template-columns: 78px minmax(0, 1fr);
+}
+
+.tks-reason {
+  margin-top: 3px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.tks-api {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+  font-size: 13px;
+}
+
+.tks-api i {
+  margin-top: 2px;
+  color: var(--accent);
+}
+
+.tks-api p {
+  margin: 4px 0 0;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.tks-note {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+@media (max-width: 720px) {
+  .tks-cols {
+    grid-template-columns: 1fr;
+  }
+
+  .tks-row {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  .tks-col .tks-row {
+    grid-template-columns: 1fr;
+  }
+}
