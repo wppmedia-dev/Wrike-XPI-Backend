@@ -671,10 +671,14 @@ export const oauthRoute = (fastify, opts, done) => {
           });
         } catch (err) {
           if (err?.code === "invalid_grant") {
+            // The client gets the same answer whatever went wrong; the log
+            // gets the specific one (expired, revoked, reused, not found),
+            // and the sign-in it belonged to when that is known.
             return refuseToken(
               400,
               { error: "invalid_grant", error_description: err.message },
-              "refresh_token_rejected",
+              `refresh_token_${err.reason || "rejected"}`,
+              err.tokenId,
             );
           }
           // Anything else is on our side (database down, lock timeout). Saying
@@ -748,6 +752,7 @@ export const oauthRoute = (fastify, opts, done) => {
   fastify.post("/revoke", async (req, reply) => {
     let kind = "none";
     let revoked = 0;
+    let revokedTokenId = null;
     try {
       const { token } = req.body || {};
       if (typeof token === "string" && token) {
@@ -762,10 +767,13 @@ export const oauthRoute = (fastify, opts, done) => {
             claims = null;
           }
           if (claims?.s === MCP_TOKEN_USE && claims.f) {
+            // Signature verified, so the token it names is trustworthy.
+            revokedTokenId = claims.t ?? claims.tid ?? null;
             revoked = await McpTokens.RevokeFamily(claims.f);
           }
         } else {
           kind = "refresh_token";
+          revokedTokenId = await McpTokens.FindTokenIdByRefreshToken(token);
           revoked = await McpTokens.RevokeByRefreshToken(token);
         }
       }
@@ -778,6 +786,7 @@ export const oauthRoute = (fastify, opts, done) => {
     );
     // Always a 200 to the caller; the row says what, if anything, was revoked.
     accept(req, "revoke", 200, {
+      tokenId: revokedTokenId,
       reason: revoked ? `revoked_${kind}` : kind === "none" ? "no_token" : "nothing_to_revoke",
     });
     return reply.code(200).send({});

@@ -394,3 +394,53 @@ export const SetStatus = async (id, is_active) => {
 
   return affected;
 };
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Who a token belongs to, for the activity log: { tokenId, envId,
+ * environmentName, email }, or null when there is no such record.
+ *
+ * Deliberately includes tokens that are switched off, expired or deleted: this
+ * exists to explain a refusal, and the refused tokens are exactly those. Only
+ * call it with an id read from a token whose signature was verified (expiry
+ * aside), since the id is what vouches for the identity; and never return the
+ * encrypted credentials, only these four fields.
+ *
+ * Never throws: an activity row must not be lost because a lookup failed.
+ */
+export const GetIdentity = async (id) => {
+  if (!id || !UUID_RE.test(String(id))) return null;
+  try {
+    const token = await models.UserTokens.findOne({
+      attributes: ["id", "env_id"],
+      where: { id },
+      paranoid: false,
+      include: [
+        { association: "creator", attributes: ["email"], required: false },
+        {
+          association: "environment",
+          attributes: ["environment_name"],
+          required: false,
+        },
+      ],
+    });
+    if (!token) return null;
+    return {
+      tokenId: token.id,
+      envId: token.env_id || null,
+      environmentName: token.environment?.environment_name || null,
+      email: token.creator?.email
+        ? String(token.creator.email).trim().toLowerCase()
+        : null,
+    };
+  } catch (err) {
+    console.error(
+      new Date().toISOString(),
+      "[tokens] identity lookup failed:",
+      err?.message || err,
+    );
+    return null;
+  }
+};

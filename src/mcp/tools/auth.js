@@ -11,7 +11,7 @@ export const resolveAuth = async (authToken) =>
 
 /**
  * Same check, but says why a token was refused: `{ auth }` on success,
- * `{ auth: null, reason }` otherwise. `reason` is one of TOKEN_REASON
+ * `{ auth: null, reason, tokenId }` otherwise. `reason` is one of TOKEN_REASON
  * (src/middlewares/authentication.js) or "no_token". Never carries the token.
  */
 export const resolveAuthWithReason = async (authToken) => {
@@ -20,7 +20,13 @@ export const resolveAuthWithReason = async (authToken) => {
     const auth = await ResolveAuthFromJWT(authToken.trim(), { surface: "mcp" });
     return { auth };
   } catch (err) {
-    return { auth: null, reason: err?.reason || TOKEN_REASON.INVALID };
+    return {
+      auth: null,
+      reason: err?.reason || TOKEN_REASON.INVALID,
+      // The token record the refused token pointed at, when its signature
+      // verified. Lets the log say whose sign-in this was.
+      tokenId: err?.tokenId || null,
+    };
   }
 };
 

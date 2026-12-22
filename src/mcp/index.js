@@ -106,6 +106,19 @@ const failureText = (result) =>
  * the wrapper were never installed (see createMcpServer below) or looked up the
  * wrong token.
  */
+/**
+ * The tool's own error result, plus a line naming the reference. Added as an
+ * extra text item rather than edited into the existing text, so a tool that
+ * returns JSON in its text still returns parseable JSON.
+ */
+const withReferenceNote = (result, reference) => ({
+  ...result,
+  content: [
+    ...(Array.isArray(result.content) ? result.content : []),
+    { type: "text", text: `Reference: ${reference}` },
+  ],
+});
+
 export const installPermissionGate = (server, auth, onToolCall) => {
   const registerTool = server.registerTool.bind(server);
   const report = (call) => {
@@ -160,16 +173,26 @@ export const installPermissionGate = (server, auth, onToolCall) => {
       try {
         const result = await handler(args, extra);
         if (result?.isError) {
+          // A failed call carries the same kind of reference a refusal does:
+          // it goes to the user with the error, and onto the row, so the user
+          // has something to send support and support has the row.
+          const reference = referenceOnce();
           report({
             tool: name,
             ...route,
             allowed: true,
             code: null,
-            failure: { statusCode: 400, message: failureText(result) },
+            failure: {
+              statusCode: 400,
+              message: failureText(result),
+              reference,
+            },
           });
+          return withReferenceNote(result, reference);
         }
         return result;
       } catch (err) {
+        const reference = referenceOnce();
         report({
           tool: name,
           ...route,
@@ -178,8 +201,15 @@ export const installPermissionGate = (server, auth, onToolCall) => {
           failure: {
             statusCode: err?.statusCode || 400,
             message: err?.message || "Tool call failed.",
+            reference,
           },
         });
+        // The SDK turns a thrown error into the message the user sees.
+        try {
+          err.message = `${err?.message || "Tool call failed."} (Reference: ${reference})`;
+        } catch {
+          // A frozen or non-error value: the row still has the reference.
+        }
         throw err;
       }
     });

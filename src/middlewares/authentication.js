@@ -66,8 +66,11 @@ export const TOKEN_REASON = {
   INVALID: "invalid_token",
 };
 
-const tokenError = (reason, message = "Invalid token") =>
-  Object.assign(new Error(message), { reason });
+// `tokenId` is the token record the refused token pointed at. It is only ever
+// set from a token whose signature verified, so it can be trusted to name the
+// owner (expiry aside); it is how a refusal can be attributed to a person.
+const tokenError = (reason, tokenId = null, message = "Invalid token") =>
+  Object.assign(new Error(message), { reason, tokenId });
 
 const reasonFromVerifyError = (err) =>
   err?.code === "FAST_JWT_EXPIRED" || err?.name === "TokenExpiredError"
@@ -85,18 +88,32 @@ const verifyJWE = async (jweToken, surface = "rest") => {
   try {
     payload = verifyJwt(jweToken);
   } catch (err) {
+    const reason = reasonFromVerifyError(err);
+    // An expired token still carries a valid signature, so who it belonged to
+    // can be read safely. A token that failed any other way is not ours and
+    // identifies nobody.
+    let tokenId = null;
+    if (reason === TOKEN_REASON.EXPIRED) {
+      try {
+        const expired = verifyJwt(jweToken, { ignoreExpiration: true });
+        tokenId = expired?.t ?? expired?.tid ?? null;
+      } catch {
+        tokenId = null;
+      }
+    }
     // The caller sees the same message as ever; the reason is for the log.
-    throw Object.assign(err, { reason: reasonFromVerifyError(err) });
+    throw Object.assign(err, { reason, tokenId });
   }
 
   const isMcpToken = payload.s === MCP_TOKEN_USE;
+  const signedTokenId = payload.t ?? payload.tid ?? null;
   // An admin can switch on cross-token access (Settings), in which case a token
   // for one door also opens the other.
   if ((surface === "mcp") !== isMcpToken && !(await getCrossTokenAccess())) {
-    throw tokenError(TOKEN_REASON.WRONG_TYPE);
+    throw tokenError(TOKEN_REASON.WRONG_TYPE, signedTokenId);
   }
   if (isMcpToken && !(await McpTokens.IsFamilyActive(payload.f))) {
-    throw tokenError(TOKEN_REASON.REVOKED);
+    throw tokenError(TOKEN_REASON.REVOKED, signedTokenId);
   }
   // Usage stamp for the admin console; throttled, non-blocking, never throws.
   if (isMcpToken) McpTokens.TouchFamily(payload.f);
@@ -116,7 +133,7 @@ const verifyJWE = async (jweToken, surface = "rest") => {
 
   const token = await Tokens.GetById(tid);
   if (!token?.id) {
-    throw tokenError(TOKEN_REASON.NOT_FOUND);
+    throw tokenError(TOKEN_REASON.NOT_FOUND, tid);
   }
 
   return { token, dek: Buffer.from(dekStr, "base64") };
@@ -330,6 +347,7 @@ export const ResolveAuthFromJWT = async (jweToken, { surface = "rest" } = {}) =>
       message: err?.message || err,
       statusCode: 401,
       reason: err?.reason || TOKEN_REASON.INVALID,
+      tokenId: err?.tokenId || null,
     };
   }
 };
