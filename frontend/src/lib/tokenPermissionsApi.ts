@@ -119,6 +119,56 @@ export interface TokenListResult {
  * The server reads the nil UUID as exactly that (NO_ENVIRONMENT in
  * src/utils/tokenFilters.js); a real environment id is never the nil UUID.
  */
+/* ── Sign-in details (the Sessions page's token popup) ───────────────────
+   Mirrors GET /api/v1/admin/tokens/:id/sessions (src/utils/sessionDetails.js).
+   Metadata only: the server never returns a token, a hash or a key. */
+
+export type SessionStatus = "active" | "expired" | "revoked";
+
+export interface TokenSession {
+  status: SessionStatus;
+  signed_in_at: string | null;
+  last_used_at: string | null;
+  last_active_at: string | null;
+  oauth_client: { id: string; name: string | null } | null;
+  revoked_at: string | null;
+  revoked_reason: string | null;
+  access_token: {
+    kind: string;
+    state: "valid" | "expired" | "invalid";
+    lifetime_seconds: number | null;
+    issued_at: string | null;
+    expires_at: string | null;
+    /** The access token is never stored, so its expiry is worked out. */
+    estimated: boolean;
+    renews_with_refresh: boolean;
+  };
+  refresh_token: {
+    state: "valid" | "expired" | "revoked";
+    /** The expired token's record has been cleaned up: its dates are gone. */
+    cleaned_up: boolean;
+    issued_at: string | null;
+    expires_at: string | null;
+    lifetime_seconds: number | null;
+    rotations: number;
+    reuse_detected: boolean;
+    reuse_grace_seconds: number;
+  };
+}
+
+export interface TokenSessionDetails {
+  token_id: string;
+  /** "mcp" = signed in through an MCP connector; "api" = the long-lived Xtend API token. */
+  kind: "mcp" | "api";
+  client_name: string | null;
+  environment_name: string | null;
+  token_created_at: string | null;
+  token_expires_at: string | null;
+  is_active: boolean;
+  lifetimes: { access_seconds: number | null; refresh_seconds: number | null };
+  sessions: TokenSession[];
+}
+
 export const NO_ENVIRONMENT = "00000000-0000-0000-0000-000000000000";
 
 const queryString = (query: TokenListQuery = {}) => {
@@ -144,6 +194,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const listTokens = (query: TokenListQuery = {}) =>
   request<TokenListResult>(`/${queryString(query)}`);
+
+export const getTokenSessions = (tokenId: string) =>
+  request<TokenSessionDetails>(`/${tokenId}/sessions`);
 
 export const getTokenPermissionCatalog = () =>
   request<PermissionCatalog>("/permissions/catalog");

@@ -223,6 +223,64 @@ export const FindTokenIdByRefreshToken = async (refreshToken) => {
   return family?.token_id || null;
 };
 
+/**
+ * The stored facts about a token's sign-ins, newest first, for the Sessions
+ * page (src/utils/sessionDetails.js turns them into what is shown).
+ *
+ * Metadata only: no token, no hash, no wrapped key is selected. client_id and
+ * last_used_at are columns the model deliberately does not declare (see
+ * models/mcp_token_families.js), so this is plain SQL, and it degrades to the
+ * columns every database has when those migrations have not run yet, rather
+ * than failing the whole popup.
+ */
+export const GetSessions = async (tokenId, { limit = 5 } = {}) => {
+  if (!tokenId) return [];
+
+  const latestRefresh = `
+    LEFT JOIN LATERAL (
+      SELECT r.created_at, r.expires_at
+        FROM mcp_refresh_tokens r
+       WHERE r.family_id = f.id
+       ORDER BY r.created_at DESC
+       LIMIT 1
+    ) lr ON TRUE`;
+  const refreshCount = `(SELECT COUNT(*)::int FROM mcp_refresh_tokens r WHERE r.family_id = f.id)`;
+
+  const run = (sql) =>
+    models.sequelize.query(sql, {
+      replacements: { tokenId, limit },
+      type: models.Sequelize.QueryTypes.SELECT,
+    });
+
+  try {
+    return await run(`
+      SELECT f.created_at, f.last_rotated_at, f.last_used_at, f.revoked_at,
+             f.revoked_reason, f.client_id, c.client_name,
+             ${refreshCount} AS refresh_count,
+             lr.created_at AS refresh_issued_at, lr.expires_at AS refresh_expires_at
+        FROM mcp_token_families f
+        LEFT JOIN oauth_clients c ON c.id = f.client_id
+        ${latestRefresh}
+       WHERE f.token_id = :tokenId
+       ORDER BY f.created_at DESC
+       LIMIT :limit`);
+  } catch (err) {
+    console.warn(
+      new Date().toISOString(),
+      `[mcp-tokens] sign-in details without client and last-used (migrations not run?): ${err?.message || err}`,
+    );
+    return run(`
+      SELECT f.created_at, f.last_rotated_at, f.revoked_at, f.revoked_reason,
+             ${refreshCount} AS refresh_count,
+             lr.created_at AS refresh_issued_at, lr.expires_at AS refresh_expires_at
+        FROM mcp_token_families f
+        ${latestRefresh}
+       WHERE f.token_id = :tokenId
+       ORDER BY f.created_at DESC
+       LIMIT :limit`);
+  }
+};
+
 /** Whether a family may still be used. False for unknown and revoked ones. */
 export const IsFamilyActive = async (familyId) => {
   if (!familyId) return false;

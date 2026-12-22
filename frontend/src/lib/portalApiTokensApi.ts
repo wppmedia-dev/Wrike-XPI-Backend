@@ -6,6 +6,7 @@ import {
   type PermissionMatrix,
   type TokenListQuery,
   type TokenListResult,
+  type TokenSessionDetails,
   type TokenPermissionEntry,
 } from "./tokenPermissionsApi";
 
@@ -82,6 +83,18 @@ export const getPortalTokenCatalog = async (
   const body = await res.json().catch(() => null);
   if (!body?.success) throw new Error(body?.message || "Failed to load catalog");
   return body.data as PermissionCatalog;
+};
+
+/** GET /api/v1/portal/api-tokens/:id/sessions — what is known about one
+    token's sign-ins (lifetimes, rotations, last use). Metadata only. */
+export const getPortalTokenSessions = async (
+  token: string,
+  tokenId: string,
+): Promise<TokenSessionDetails> => {
+  const res = await portalFetch(`/api/v1/portal/api-tokens/${tokenId}/sessions`, token);
+  const body = await res.json().catch(() => null);
+  if (!body?.success) throw new Error(body?.message || "Request failed");
+  return body.data as TokenSessionDetails;
 };
 
 /** GET /api/v1/portal/api-tokens/:id/permissions — one token's matrix. */
