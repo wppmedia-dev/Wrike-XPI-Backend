@@ -9,7 +9,6 @@ import { McpTokens } from "../../controllers";
 import { getMcpTokenLifetimes } from "../../utils/mcpTokenSettings";
 import { escapeHtml } from "../../utils/escapeHtml";
 import { logOAuthStep } from "../../utils/preAuthActivity";
-import { escapeHtml } from "../../utils/escapeHtml";
 import { isRedirectUriAllowed } from "../../utils/redirectAllowlist";
 
 // Marks a signed token as an MCP access token. Only /mcp accepts one, and /mcp
