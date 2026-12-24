@@ -26,7 +26,13 @@
  */
 const PATTERNS = [
   // MCP/agent clients — the ones the console actually gets asked about.
-  { key: "claude_code", label: "Claude Code", terms: ["claude-code"], re: /claude-code/i },
+  {
+    key: "claude_code",
+    label: "Claude Code",
+    // "claude-code" in a user-agent, "Claude Code" as a registered client name.
+    terms: ["claude-code", "claude code"],
+    re: /claude[\s_-]?code/i,
+  },
   {
     key: "claude",
     label: "Claude",
@@ -96,8 +102,27 @@ const PATTERNS = [
  * and a display label. `unknown` means no User-Agent was captured at all;
  * `other` means one was captured but matched none of the known clients.
  */
+/**
+ * Generic HTTP libraries. Their user-agent says what the code is built with, not
+ * which product made the call, so a registered OAuth client's own name beats
+ * them (Claude's servers sign in with `python-httpx`). A user-agent that names a
+ * product (a browser, an IDE) is never overridden: that is the real caller.
+ */
+const LIBRARY_KEYS = new Set(["python", "node", "curl"]);
+
+const matchText = (text) =>
+  typeof text === "string" && text ? PATTERNS.find((p) => p.re.test(text)) : null;
+
 export const agentIdentityOf = (row) => {
   const ua = row?.request_payload?.headers?.["user-agent"];
+  // The name the client registered under at /oauth/register, stored on the
+  // sign-in rows (token, refresh, authorize) because their user-agent rarely
+  // identifies the product (src/utils/preAuthActivity.js).
+  const registered = matchText(row?.request_payload?.oauth_client_name);
+  const fromUa = matchText(ua);
+  if (registered && (!fromUa || LIBRARY_KEYS.has(fromUa.key))) {
+    return { key: registered.key, label: registered.label };
+  }
   if (!ua || typeof ua !== "string") return { key: "unknown", label: "Unknown" };
 
   const hit = PATTERNS.find((p) => p.re.test(ua));
@@ -156,24 +181,39 @@ export const agentFilterClause = (agentKey, { Op }) => {
   // `"a.b"` compiles to `"col"#>>'{a,b}'`, the real Postgres JSON extraction
   // operator.
   const uaPath = "request_payload.headers.user-agent";
+  const namePath = "request_payload.oauth_client_name";
+
+  const anyOf = (path, terms) => ({
+    [Op.or]: terms.map((t) => ({ [path]: { [Op.iLike]: `%${t}%` } })),
+  });
+  const allTerms = PATTERNS.flatMap((p) => p.terms);
+  // A user-agent that names a product, as opposed to an HTTP library.
+  const productTerms = PATTERNS.filter((p) => !LIBRARY_KEYS.has(p.key)).flatMap(
+    (p) => p.terms,
+  );
 
   if (agentKey === "unknown") {
     // No header captured at all: either the key path is null, or the
     // request_payload itself is null (a row from before headers were
-    // captured, or a call that failed before any payload was recorded).
+    // captured, or a call that failed before any payload was recorded). A
+    // sign-in row that carries a recognised OAuth client name is labelled by it,
+    // so it is not unknown.
     return {
-      [Op.or]: [{ request_payload: null }, { [uaPath]: null }],
+      [Op.and]: [
+        { [Op.or]: [{ request_payload: null }, { [uaPath]: null }] },
+        { [Op.not]: anyOf(namePath, allTerms) },
+      ],
     };
   }
 
   if (agentKey === "other") {
     // A header was captured, but it matched none of the known clients: NOT
     // any of their terms, and not null.
-    const terms = PATTERNS.flatMap((p) => p.terms);
     return {
       [Op.and]: [
         { [uaPath]: { [Op.ne]: null } },
-        { [Op.not]: { [Op.or]: terms.map((t) => ({ [uaPath]: { [Op.iLike]: `%${t}%` } })) } },
+        { [Op.not]: anyOf(uaPath, allTerms) },
+        { [Op.not]: anyOf(namePath, allTerms) },
       ],
     };
   }
@@ -181,21 +221,27 @@ export const agentFilterClause = (agentKey, { Op }) => {
   if (!KNOWN_KEYS.has(agentKey)) return null;
 
   const entry = PATTERNS.find((p) => p.key === agentKey);
-  const anyTerm = {
-    [Op.or]: entry.terms.map((t) => ({ [uaPath]: { [Op.iLike]: `%${t}%` } })),
-  };
-  if (!entry.notTerms?.length) return anyTerm;
   // e.g. GitHub Copilot: matches "copilot", but not the Copilot Studio ones.
-  return {
+  const notThese = (path) =>
+    entry.notTerms?.length ? [{ [Op.not]: anyOf(path, entry.notTerms) }] : [];
+
+  // The row is labelled by its user-agent...
+  const byUa = {
     [Op.and]: [
-      anyTerm,
-      {
-        [Op.not]: {
-          [Op.or]: entry.notTerms.map((t) => ({
-            [uaPath]: { [Op.iLike]: `%${t}%` },
-          })),
-        },
-      },
+      anyOf(uaPath, entry.terms),
+      ...notThese(uaPath),
+      // ...unless it is a generic HTTP library, which a registered client's
+      // name overrides (agentIdentityOf).
+      ...(LIBRARY_KEYS.has(entry.key) ? [{ [Op.not]: anyOf(namePath, allTerms) }] : []),
     ],
   };
+  // ...or, when that says nothing about the product, by the client's name.
+  const byName = {
+    [Op.and]: [
+      anyOf(namePath, entry.terms),
+      ...notThese(namePath),
+      { [Op.not]: anyOf(uaPath, productTerms) },
+    ],
+  };
+  return { [Op.or]: [byUa, byName] };
 };

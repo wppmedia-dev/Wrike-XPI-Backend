@@ -9,7 +9,11 @@ import {
   OAUTH_CATEGORY,
   isFullReference,
 } from "../utils/notSignedIn";
-import { ipRangeOf, ipRangeLikePatterns } from "../utils/ipRange";
+import {
+  ipRangeOf,
+  ipRangeLikePatterns,
+  isIpv6Range,
+} from "../utils/ipRange";
 import { buildResponseSnapshot } from "../utils/capture";
 
 const { Op } = models.Sequelize;
@@ -208,17 +212,46 @@ const withSignedIn = (where, signedIn) => {
   ];
 };
 
+// The most distinct IPv6 addresses looked at when filtering by an IPv6 range.
+const IPV6_SCAN_MAX = 5000;
+
 /**
- * Keep only calls from one IPv4 /24 (what a group's "IP range" names). Any
- * other value is ignored rather than turned into a wrong match: see
- * ipRangeLikePatterns for why IPv6 cannot be filtered this way.
+ * Keep only calls from one IP range (what a group's "IP range" names). A value
+ * that is not a range this app writes is ignored rather than turned into a wrong
+ * match.
+ *
+ * IPv4 /24 is a text prefix. IPv6 cannot be: an address is stored in whatever
+ * compressed form the socket reported ("2001:db8::1" and "2001:db8:0:0:0:0:0:1"
+ * are one address), so a prefix misses some of a /64. Instead the distinct IPv6
+ * addresses already narrowed by the other filters are read, the ones that fall in
+ * the range are picked in code (the same ipRangeOf the groups use, so a group and
+ * its "View calls" can never disagree), and the query is limited to those. Async,
+ * and called last, so the other filters have already narrowed that scan.
  */
-const withIpRange = (where, ipRange) => {
+const withIpRange = async (where, ipRange) => {
   const patterns = ipRangeLikePatterns(ipRange);
-  if (!patterns) return;
+  if (patterns) {
+    where[Op.and] = [
+      ...(where[Op.and] || []),
+      { [Op.or]: patterns.map((pattern) => ({ ip: { [Op.like]: pattern } })) },
+    ];
+    return;
+  }
+  if (!isIpv6Range(ipRange)) return;
+
+  const { fn, col, literal } = models.sequelize;
+  const found = await models.ApiActivityLogs.findAll({
+    attributes: [[fn("DISTINCT", col("ip")), "ip"]],
+    where: { ...where, ip: { [Op.like]: "%:%" } },
+    limit: IPV6_SCAN_MAX,
+    raw: true,
+  });
+  const inRange = found.map((r) => r.ip).filter((ip) => ipRangeOf(ip) === ipRange);
+
   where[Op.and] = [
     ...(where[Op.and] || []),
-    { [Op.or]: patterns.map((pattern) => ({ ip: { [Op.like]: pattern } })) },
+    // No address in that range: match nothing, rather than everything.
+    inRange.length ? { ip: { [Op.in]: inRange } } : literal("FALSE"),
   ];
 };
 
@@ -349,7 +382,6 @@ export const List = async ({
   if (allowed !== undefined && allowed !== null) where.allowed = allowed;
   withSignedIn(where, signedIn);
   withFailed(where, failed);
-  withIpRange(where, ipRange);
   if (from || to) where.created_at = createdAtRange(from, to);
   // Derived from the stored User-Agent header, not its own column — see
   // src/utils/agentIdentity.js for why (no MCP client-info handshake is
@@ -362,6 +394,8 @@ export const List = async ({
     const clause = agentFilterClause(agent, { Op });
     if (clause) where[Op.and] = [...(where[Op.and] || []), clause];
   }
+
+  await withIpRange(where, ipRange);
 
   const safeLimit = Math.min(Math.max(parseInt(limit, 10) || 50, 1), 200);
   const safeOffset = Math.max(parseInt(offset, 10) || 0, 0);
@@ -422,12 +456,13 @@ export const ExportRows = async ({
   if (allowed !== undefined && allowed !== null) where.allowed = allowed;
   withSignedIn(where, signedIn);
   withFailed(where, failed);
-  withIpRange(where, ipRange);
   if (from || to) where.created_at = createdAtRange(from, to);
   if (agent) {
     const clause = agentFilterClause(agent, { Op });
     if (clause) where[Op.and] = [...(where[Op.and] || []), clause];
   }
+
+  await withIpRange(where, ipRange);
 
   const rows = await models.ApiActivityLogs.findAll({
     attributes: ROW_ATTRS,
@@ -462,6 +497,8 @@ export const ExportRows = async ({
 export const GROUP_DIMENSIONS = ["environment", "client", "ip_range", "reason"];
 const GROUP_SCAN_MAX = 5000;
 const UA_SQL = `("ApiActivityLogs"."request_payload"#>>'{headers,user-agent}')`;
+// The registered client's name, stored on sign-in rows (preAuthActivity).
+const OAUTH_CLIENT_SQL = `("ApiActivityLogs"."request_payload"#>>'{oauth_client_name}')`;
 
 export const Groups = async ({
   envId,
@@ -509,6 +546,7 @@ export const Groups = async ({
 
   const { fn, col, literal } = models.sequelize;
   const ua = literal(UA_SQL);
+  const oauthClient = literal(OAUTH_CLIENT_SQL);
 
   const [rejectedRows, signedInRows] = await Promise.all([
     models.ApiActivityLogs.findAll({
@@ -517,6 +555,7 @@ export const Groups = async ({
         "environment_name",
         "ip",
         [ua, "ua"],
+        [oauthClient, "oauth_client"],
         "reason",
         [fn("COUNT", col("id")), "n"],
         [fn("MIN", col("created_at")), "first_seen"],
@@ -524,7 +563,7 @@ export const Groups = async ({
         [fn("MAX", col("reference_id")), "sample_reference"],
       ],
       where: rejectedWhere,
-      group: ["env_id", "environment_name", "ip", ua, "reason"],
+      group: ["env_id", "environment_name", "ip", ua, oauthClient, "reason"],
       order: [[literal("n"), "DESC"]],
       limit: GROUP_SCAN_MAX,
       raw: true,
@@ -534,35 +573,56 @@ export const Groups = async ({
         "env_id",
         "ip",
         [ua, "ua"],
+        [oauthClient, "oauth_client"],
         [fn("COUNT", col("id")), "n"],
       ],
       where: signedInWhere,
-      group: ["env_id", "ip", ua],
+      group: ["env_id", "ip", ua, oauthClient],
       limit: GROUP_SCAN_MAX * 4,
       raw: true,
     }),
   ]);
 
-  const clientOf = (uaText) =>
-    agentIdentityOf({ request_payload: { headers: { "user-agent": uaText } } })
-      .label;
+  // Labelled the way the list labels a row: by user-agent, or for a sign-in
+  // step by the name its connector registered under (Claude's servers sign in
+  // as python-httpx).
+  const clientOf = (row) =>
+    agentIdentityOf({
+      request_payload: {
+        headers: { "user-agent": row.ua },
+        oauth_client_name: row.oauth_client,
+      },
+    }).label;
 
   // The key a call falls under, for the dimensions that were asked for. The
   // reason is not part of the "did anything sign in" key: a call that signed in
   // has no refusal reason to match on.
-  const keyOf = (row, { withReason }) =>
+  const keyOf = (row, { withReason, withEnvironment = true }) =>
     [
-      dims.includes("environment") ? row.env_id || "" : "",
-      dims.includes("client") ? clientOf(row.ua) : "",
+      withEnvironment && dims.includes("environment") ? row.env_id || "" : "",
+      dims.includes("client") ? clientOf(row) : "",
       dims.includes("ip_range") ? ipRangeOf(row.ip) : "",
       withReason && dims.includes("reason") ? row.reason || "" : "",
     ].join("\u0001");
 
   const signedIn = new Map();
+  // The same counts with the environment left out, for rejected calls that name
+  // none (the general MCP address, the early sign-in steps). Such a call can
+  // never match a signed-in one on environment, since every signed-in call has
+  // one, so matching on it would flag every group of them as "never signed in".
+  const signedInAnywhere = new Map();
   for (const row of signedInRows) {
+    const n = Number(row.n);
     const key = keyOf(row, { withReason: false });
-    signedIn.set(key, (signedIn.get(key) || 0) + Number(row.n));
+    signedIn.set(key, (signedIn.get(key) || 0) + n);
+    const anywhere = keyOf(row, { withReason: false, withEnvironment: false });
+    signedInAnywhere.set(anywhere, (signedInAnywhere.get(anywhere) || 0) + n);
   }
+  // Without a client or an IP range to go on, "signed in from the same place" has
+  // no meaning for a call with no environment: matching on nothing would count
+  // any sign-in anywhere. Those groups keep the strict, environment-based match.
+  const canMatchWithoutEnvironment =
+    dims.includes("client") || dims.includes("ip_range");
 
   const groups = new Map();
   for (const row of rejectedRows) {
@@ -575,7 +635,7 @@ export const Groups = async ({
         environment_name: dims.includes("environment")
           ? row.environment_name || null
           : null,
-        client: dims.includes("client") ? clientOf(row.ua) : null,
+        client: dims.includes("client") ? clientOf(row) : null,
         ip_range: dims.includes("ip_range") ? ipRangeOf(row.ip) : null,
         reason: dims.includes("reason") ? row.reason || null : null,
         rejected: 0,
@@ -584,6 +644,8 @@ export const Groups = async ({
         last_seen: row.last_seen,
         sample_reference: row.sample_reference || null,
         _signedInKey: keyOf(row, { withReason: false }),
+        _anywhereKey: keyOf(row, { withReason: false, withEnvironment: false }),
+        _noEnvironment: dims.includes("environment") && !row.env_id,
         _ips: new Set(),
       };
       groups.set(key, g);
@@ -599,8 +661,13 @@ export const Groups = async ({
     if (row.ip) g._ips.add(row.ip);
   }
 
-  const list = [...groups.values()].map(({ _signedInKey, _ips, ...g }) => {
-    const ok = signedIn.get(_signedInKey) || 0;
+  const list = [
+    ...groups.values(),
+  ].map(({ _signedInKey, _anywhereKey, _noEnvironment, _ips, ...g }) => {
+    const ok =
+      _noEnvironment && canMatchWithoutEnvironment
+        ? signedInAnywhere.get(_anywhereKey) || 0
+        : signedIn.get(_signedInKey) || 0;
     return {
       ...g,
       signed_in: ok,

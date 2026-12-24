@@ -93,8 +93,8 @@ export interface ActivityFilters {
   signed_in?: boolean;
   /** true = calls that were permitted but then failed (an error status). */
   failed?: boolean;
-  /** One IPv4 /24 as a group names it ("203.0.113.0/24") — what "View calls"
-      on a group applies. IPv6 ranges are not filterable and are ignored. */
+  /** One IP range as a group names it: an IPv4 /24 ("203.0.113.0/24") or an
+      IPv6 /64 ("2001:db8:0:1::/64") — what "View calls" on a group applies. */
   ip_range?: string;
   /** Comma-separated GroupDimensions; only the /groups route reads it. */
   group_by?: string;

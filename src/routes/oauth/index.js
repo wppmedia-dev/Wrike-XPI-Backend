@@ -339,7 +339,7 @@ export const oauthRoute = (fastify, opts, done) => {
     step,
     status,
     body,
-    { reason, environmentId, tokenId } = {},
+    { reason, environmentId, tokenId, clientName } = {},
   ) => {
     logOAuthStep({
       req,
@@ -350,6 +350,7 @@ export const oauthRoute = (fastify, opts, done) => {
       reason,
       environmentId,
       tokenId,
+      clientName,
       body,
     });
     return reply.code(status).send(body);
@@ -387,10 +388,13 @@ export const oauthRoute = (fastify, opts, done) => {
       } = req.query;
       const environment_id = environmentId || req.query.environment_id;
 
+      // Set once the client_id has been read, so every later row names it.
+      let logClientName = null;
       const refuseAuthorize = (status, body, reason) =>
         refuse(req, reply, "authorize", status, body, {
           reason,
           environmentId: environment_id,
+          clientName: logClientName,
         });
 
       if (!redirect_uri) {
@@ -425,6 +429,7 @@ export const oauthRoute = (fastify, opts, done) => {
       // client_id is a signed JWT minted by /oauth/register embedding
       // { redirect_uris }. Unverifiable/absent ones fall back to loopback-only.
       const client = await inspectClient(fastify, client_id);
+      logClientName = clientNameFromClaims(client.claims);
       if (CLIENT_REJECTION[client.state]) {
         return refuseAuthorize(
           401,
@@ -542,7 +547,10 @@ export const oauthRoute = (fastify, opts, done) => {
         { trusted: true },
       );
 
-      accept(req, "authorize", 302, { environmentId: environment_id });
+      accept(req, "authorize", 302, {
+        environmentId: environment_id,
+        clientName: logClientName,
+      });
       return reply.redirect(redirectUrl);
     } catch (err) {
       return refuse(
@@ -582,11 +590,13 @@ export const oauthRoute = (fastify, opts, done) => {
     // read (before that there is nothing to attribute it to).
     let step = "token";
     let logEnvironmentId = null;
+    let logClientName = null;
     const refuseToken = (status, body, reason, tokenId) =>
       refuse(req, reply, step, status, body, {
         reason,
         environmentId: logEnvironmentId,
         tokenId,
+        clientName: logClientName,
       });
 
     try {
@@ -652,6 +662,7 @@ export const oauthRoute = (fastify, opts, done) => {
         // Re-check the client: a registration revoked between /authorize
         // and here must not complete the exchange.
         const client = await inspectClient(fastify, decoded.client_id);
+        logClientName = clientNameFromClaims(client.claims);
         if (CLIENT_REJECTION[client.state]) {
           return refuseToken(
             400,
@@ -698,6 +709,7 @@ export const oauthRoute = (fastify, opts, done) => {
         accept(req, "token", 200, {
           environmentId: decoded.environmentId,
           tokenId: result.tokenId,
+          clientName: logClientName,
         });
         noStore(reply);
         return reply.code(200).send({
