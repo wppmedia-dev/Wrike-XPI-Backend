@@ -281,6 +281,31 @@ export const GetSessions = async (tokenId, { limit = 5 } = {}) => {
   }
 };
 
+/**
+ * The name a token's connector registered under at /oauth/register ("Claude"),
+ * or null when it signed in without a registered client. Labels sign-in rows in
+ * the activity log, whose user-agent is a generic HTTP library. client_id is a
+ * column the model does not declare, so this is plain SQL and gives up quietly
+ * (null) when that migration has not run.
+ */
+export const GetClientName = async (tokenId) => {
+  if (!tokenId) return null;
+  try {
+    const [row] = await models.sequelize.query(
+      `SELECT c.client_name
+         FROM mcp_token_families f
+         JOIN oauth_clients c ON c.id = f.client_id
+        WHERE f.token_id = :tokenId
+        ORDER BY f.created_at DESC
+        LIMIT 1`,
+      { replacements: { tokenId }, type: models.Sequelize.QueryTypes.SELECT },
+    );
+    return row?.client_name || null;
+  } catch {
+    return null;
+  }
+};
+
 /** Whether a family may still be used. False for unknown and revoked ones. */
 export const IsFamilyActive = async (familyId) => {
   if (!familyId) return false;

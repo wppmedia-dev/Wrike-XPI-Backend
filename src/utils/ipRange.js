@@ -64,3 +64,12 @@ export const ipRangeLikePatterns = (range) => {
   const prefix = `${m[1]}.${m[2]}.${m[3]}.`;
   return [`${prefix}%`, `::ffff:${prefix}%`];
 };
+
+/**
+ * Whether `range` is an IPv6 range as ipRangeOf writes it ("2001:db8:0:1::/64").
+ * IPv6 addresses are stored in whatever compressed form the socket reported, so
+ * filtering by one is done by comparing ipRangeOf of each stored address (see
+ * the activity controller) rather than by a text prefix.
+ */
+export const isIpv6Range = (range) =>
+  /^[0-9a-f]{1,4}(:[0-9a-f]{1,4}){3}::\/64$/.test(String(range || ""));

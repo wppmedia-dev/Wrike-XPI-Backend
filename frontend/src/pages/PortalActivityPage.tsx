@@ -384,18 +384,13 @@ export default function PortalActivityPage({
       setAgentFilter(AGENT_OPTIONS.find((o) => o.label === group.client)?.value || "");
     }
     if (dims.includes("reason") && group.reason) setSearchFilter(group.reason);
-    if (dims.includes("ip_range") && group.ip_range) {
-      if (/\.0\/24$/.test(group.ip_range)) {
-        setIpRangeFilter(group.ip_range);
-      } else {
-        setIpRangeFilter("");
-        if (group.ip_range !== "unknown") {
-          toast("IPv6 ranges can't be filtered: showing every address.", "info");
-        }
-      }
-    } else {
-      setIpRangeFilter("");
-    }
+    // An IPv4 /24 or an IPv6 /64; "unknown" (no usable address) has nothing
+    // to filter on.
+    setIpRangeFilter(
+      dims.includes("ip_range") && group.ip_range && group.ip_range !== "unknown"
+        ? group.ip_range
+        : "",
+    );
   };
 
   const page = Math.floor(offset / pageSize) + 1;

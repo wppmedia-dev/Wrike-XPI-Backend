@@ -84,7 +84,7 @@ export interface PortalActivityFilters {
   signed_in?: boolean;
   /** true = calls that were permitted but then failed. */
   failed?: boolean;
-  /** One IPv4 /24 as a group names it; IPv6 ranges are ignored. */
+  /** One IP range as a group names it: an IPv4 /24 or an IPv6 /64. */
   ip_range?: string;
   /** Comma-separated GroupDimensions; only the /groups route reads it. */
   group_by?: string;

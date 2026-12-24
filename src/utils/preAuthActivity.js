@@ -1,4 +1,4 @@
-import { WrikeCredentials, Tokens } from "../controllers";
+import { WrikeCredentials, Tokens, McpTokens } from "../controllers";
 import { log as logActivity } from "./activityLog";
 import { captureRequest, buildResponseSnapshot } from "./capture";
 import { clientIp } from "./environmentAccess";
@@ -86,6 +86,9 @@ export const logOAuthStep = ({
   reason = null,
   environmentId = null,
   tokenId = null,
+  // The name the connector registered under. Given when the step knows its
+  // client (authorize, token); looked up from the token otherwise (refresh).
+  clientName = null,
   body = null,
 }) => {
   const refused = !allowed;
@@ -111,6 +114,11 @@ export const logOAuthStep = ({
       // whose it is; that is better than the URL, which is only where the
       // caller aimed, and it is what lets an environment's owner see the row.
       const who = tokenId ? await Tokens.GetIdentity(tokenId) : null;
+      // These calls come from the connector's servers, whose user-agent is an
+      // HTTP library (python-httpx), so the row would read "Other". The name
+      // the connector registered under says which product it is.
+      const oauthClientName =
+        clientName || (tokenId ? await McpTokens.GetClientName(tokenId) : null);
       const env = who?.envId
         ? { envId: who.envId, environmentName: who.environmentName }
         : await environmentFromUrl(environmentId);
@@ -130,7 +138,9 @@ export const logOAuthStep = ({
         referenceId: reference,
         ip,
         category: OAUTH_CATEGORY,
-        requestPayload,
+        requestPayload: oauthClientName
+          ? { ...(requestPayload || {}), oauth_client_name: oauthClientName }
+          : requestPayload,
         responsePayload,
       });
     })().catch(() => {});
