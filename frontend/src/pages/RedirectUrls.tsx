@@ -70,6 +70,11 @@ export default function RedirectUrls({
   const [value, setValue] = useState("");
   const [label, setLabel] = useState("");
 
+  /* The entry being edited in place, if any. One at a time. */
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editValue, setEditValue] = useState("");
+  const [editLabel, setEditLabel] = useState("");
+
   const [testUri, setTestUri] = useState("");
   const [testResult, setTestResult] = useState<boolean | null>(null);
 
@@ -104,6 +109,7 @@ export default function RedirectUrls({
       setLabel("");
       setTestUri("");
       setTestResult(null);
+      setEditingId(null);
       setSearchInput("");
       setSearch("");
       setStatus("all");
@@ -165,6 +171,37 @@ export default function RedirectUrls({
       setTestResult(null);
       // Reloaded rather than patched: under the enabled/disabled filter the row
       // may no longer belong on this page, and the totals have changed.
+      await load();
+    } catch (err: any) {
+      toast(err?.message || "Could not update the redirect URL", "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function startEdit(rule: RedirectRule) {
+    setEditingId(rule.id);
+    setEditValue(rule.value);
+    setEditLabel(rule.label || "");
+  }
+
+  async function saveEdit(rule: RedirectRule) {
+    const next = editValue.trim();
+    if (!next) return;
+    setBusy(true);
+    try {
+      // Only what changed is sent. The server re-validates and normalises, and
+      // refuses an address already on the list.
+      const changes: { value?: string; label?: string | null } = {};
+      if (next !== rule.value) changes.value = next;
+      if (editLabel.trim() !== (rule.label || "")) changes.label = editLabel.trim() || null;
+
+      if (Object.keys(changes).length) {
+        await updateRedirectRule(rule.id, changes, transport);
+        setTestResult(null);
+        toast("Redirect URL updated", "success");
+      }
+      setEditingId(null);
       await load();
     } catch (err: any) {
       toast(err?.message || "Could not update the redirect URL", "error");
@@ -320,13 +357,13 @@ export default function RedirectUrls({
                   <tr>
                     <th scope="col">Redirect URL</th>
                     <th scope="col">Enabled</th>
-                    {canDelete && <th scope="col" className="ea-col-actions" />}
+                    {(canUpdate || canDelete) && <th scope="col" className="ea-col-actions" />}
                   </tr>
                 </thead>
                 <tbody>
                   {loading && (
                     <tr>
-                      <td colSpan={canDelete ? 3 : 2}>
+                      <td colSpan={canUpdate || canDelete ? 3 : 2}>
                         <div className="ea-skeleton ea-skeleton-seg" />
                       </td>
                     </tr>
@@ -335,10 +372,49 @@ export default function RedirectUrls({
                     rules.map((rule) => (
                       <tr key={rule.id}>
                         <td>
-                          <div className="ea-identity-main">
-                            <div className="ea-identity-value">{rule.value}</div>
-                            {rule.label && <div className="ea-identity-sub">{rule.label}</div>}
-                          </div>
+                          {editingId === rule.id ? (
+                            <div className="ea-identity-main">
+                              <input
+                                className="form-control"
+                                type="url"
+                                autoComplete="off"
+                                autoFocus
+                                aria-label="Redirect URL"
+                                value={editValue}
+                                onChange={(e) => setEditValue(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") saveEdit(rule);
+                                  if (e.key === "Escape") {
+                                    e.stopPropagation();
+                                    setEditingId(null);
+                                  }
+                                }}
+                              />
+                              <input
+                                className="form-control"
+                                style={{ marginTop: 6 }}
+                                type="text"
+                                autoComplete="off"
+                                maxLength={255}
+                                placeholder="Label (optional)"
+                                aria-label="Label"
+                                value={editLabel}
+                                onChange={(e) => setEditLabel(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") saveEdit(rule);
+                                  if (e.key === "Escape") {
+                                    e.stopPropagation();
+                                    setEditingId(null);
+                                  }
+                                }}
+                              />
+                            </div>
+                          ) : (
+                            <div className="ea-identity-main">
+                              <div className="ea-identity-value">{rule.value}</div>
+                              {rule.label && <div className="ea-identity-sub">{rule.label}</div>}
+                            </div>
+                          )}
                         </td>
                         <td>
                           <label
@@ -355,18 +431,59 @@ export default function RedirectUrls({
                             <div className="toggle-track" />
                           </label>
                         </td>
-                        {canDelete && (
+                        {(canUpdate || canDelete) && (
                           <td className="ea-col-actions">
-                            <button
-                              type="button"
-                              className="ea-icon-btn ea-danger"
-                              title="Remove"
-                              aria-label={`Remove ${rule.value}`}
-                              disabled={busy}
-                              onClick={() => remove(rule)}
-                            >
-                              <i className="fa-solid fa-trash" />
-                            </button>
+                            {editingId === rule.id ? (
+                              <>
+                                <button
+                                  type="button"
+                                  className="ea-icon-btn"
+                                  title="Save"
+                                  aria-label={`Save ${rule.value}`}
+                                  disabled={busy || !editValue.trim()}
+                                  onClick={() => saveEdit(rule)}
+                                >
+                                  <i className="fa-solid fa-check" />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="ea-icon-btn"
+                                  title="Cancel"
+                                  aria-label="Cancel editing"
+                                  disabled={busy}
+                                  onClick={() => setEditingId(null)}
+                                >
+                                  <i className="fa-solid fa-xmark" />
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                {canUpdate && (
+                                  <button
+                                    type="button"
+                                    className="ea-icon-btn"
+                                    title="Edit"
+                                    aria-label={`Edit ${rule.value}`}
+                                    disabled={busy}
+                                    onClick={() => startEdit(rule)}
+                                  >
+                                    <i className="fa-solid fa-pen" />
+                                  </button>
+                                )}
+                                {canDelete && (
+                                  <button
+                                    type="button"
+                                    className="ea-icon-btn ea-danger"
+                                    title="Remove"
+                                    aria-label={`Remove ${rule.value}`}
+                                    disabled={busy}
+                                    onClick={() => remove(rule)}
+                                  >
+                                    <i className="fa-solid fa-trash" />
+                                  </button>
+                                )}
+                              </>
+                            )}
                           </td>
                         )}
                       </tr>
