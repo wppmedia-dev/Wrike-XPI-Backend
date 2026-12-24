@@ -347,6 +347,55 @@ const bearer = { authorization: `Bearer ${adminToken}` };
     check("PKCE is still required", res.statusCode, 400);
   }
 
+  section("OAuth authorize: the environment's redirect list applies to MCP sign-in");
+  {
+    const credsUtil = require("../src/utils/wrikeCredentials");
+    const allowlist = require("../src/utils/redirectAllowlist");
+    const wrikeRedirect = require("../src/utils/wrikeRedirect");
+
+    credsUtil.getCachedVisibleWrikeCredentials = () => ({ Prod: { id: "env-1" } });
+    wrikeRedirect.findRedirectionURL = async () => ({ redirectUrl: "https://wrike.example/authorize" });
+    statusOf = async () => "active";
+
+    const listed = new Set(["env-1|https://claude.ai/api/mcp/auth_callback"]);
+    allowlist.isRedirectUriAllowed = async (envId, uri) => listed.has(`${envId}|${uri}`);
+
+    const evil = "https://example.com/cb";
+    const anyone = app.jwt.sign({ jti: uuid(), redirect_uris: [evil, redirect, "http://127.0.0.1:8123/cb"] }, { expiresIn: "1d" });
+    const start = (redirectUri, environmentId = "env-1") =>
+      app.inject({
+        method: "GET",
+        url: "/oauth/authorize",
+        query: {
+          response_type: "code",
+          client_id: anyone,
+          redirect_uri: redirectUri,
+          code_challenge: "abc",
+          code_challenge_method: "S256",
+          ...(environmentId ? { environment_id: environmentId } : {}),
+        },
+      });
+
+    let res = await start(evil);
+    check("a freshly registered, unlisted address is refused", [res.statusCode, res.json().error], [400, "invalid_request"]);
+    check("...and there is no redirect to Wrike", res.headers.location, undefined);
+
+    res = await start(redirect);
+    check("a listed address is handed on to Wrike", [res.statusCode, res.headers.location], [302, "https://wrike.example/authorize"]);
+
+    res = await start("https://claude.ai/api/mcp/auth_callback.evil.example/x");
+    check("a look-alike of a listed address is refused", res.statusCode, 400);
+
+    res = await start(redirect, "env-2");
+    check("an entry on one environment does not cover another", [res.statusCode], [400]);
+
+    res = await start("http://127.0.0.1:8123/cb");
+    check("loopback needs no entry", res.statusCode, 302);
+
+    res = await start(evil, null);
+    check("the picker is shown without an environment, naming where the person returns to", [res.statusCode, /example\.com/.test(res.body)], [200, true]);
+  }
+
   /* ── Admin OAuth clients API ───────────────────────────────────────── */
 
   section("signing out: POST /oauth/revoke");

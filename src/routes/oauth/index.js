@@ -8,6 +8,8 @@ import { OAuthClients } from "../../controllers";
 import { McpTokens } from "../../controllers";
 import { getMcpTokenLifetimes } from "../../utils/mcpTokenSettings";
 import { logOAuthStep } from "../../utils/preAuthActivity";
+import { escapeHtml } from "../../utils/escapeHtml";
+import { isRedirectUriAllowed } from "../../utils/redirectAllowlist";
 
 // Marks a signed token as an MCP access token. Only /mcp accepts one, and /mcp
 // accepts nothing else (src/middlewares/authentication.js verifyJWE).
@@ -135,6 +137,15 @@ const isHttps = (urlString) => {
 
 
 const renderEnvironmentPicker = ({ visibleCreds, query }) => {
+  // Where the sign-in will hand the person back to, so a link that points
+  // somewhere unexpected is visible before they continue.
+  let returnHost = "";
+  try {
+    returnHost = new URL(query.redirect_uri).host;
+  } catch {
+    returnHost = "";
+  }
+
   const hiddenFields = Object.entries(query)
     .filter(([key]) => key !== "environment_id" && key !== "environmentId")
     .map(
@@ -240,7 +251,11 @@ const renderEnvironmentPicker = ({ visibleCreds, query }) => {
 <body>
   <div class="card">
     <h1>Connect to Wrike Xtend</h1>
-    <p>Choose which Wrike environment this connection should use.</p>
+    <p>Choose which Wrike environment this connection should use.${
+      returnHost
+        ? ` You will be returned to <strong>${escapeHtml(returnHost)}</strong> afterwards.`
+        : ""
+    }</p>
     <form method="GET" action="/oauth/authorize">
       ${hiddenFields}
       <div class="env-select-wrapper">
@@ -458,8 +473,30 @@ export const oauthRoute = (fastify, opts, done) => {
         );
       }
 
+      // /register is open to anyone, so "registered for this client_id" proves
+      // nothing about who owns the address. The authorization code is delivered
+      // there, so for anything but loopback the environment's own redirect list
+      // (the same one every other sign-in is held to) must also include it.
+      // Checked here, once the environment is known, rather than at register
+      // time, because the list is per environment.
+      if (
+        !isLoopback(redirect_uri) &&
+        !(await isRedirectUriAllowed(knownEnv.id, redirect_uri))
+      ) {
+        return refuseAuthorize(
+          400,
+          {
+            error: "invalid_request",
+            error_description:
+              "redirect_uri is not allowed for this environment. Ask an administrator to add it to the environment's Redirect URLs.",
+          },
+          "redirect_uri_not_allowlisted",
+        );
+      }
+
       // trusted: redirect_uri was checked above against the client's
-      // registration, and `extra` is built here, not taken from the request.
+      // registration and the environment's redirect list, and `extra` is built
+      // here, not taken from the request.
       const { redirectUrl } = await findRedirectionURL(
         {
           environmentId: environment_id,
